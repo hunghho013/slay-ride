@@ -35,7 +35,8 @@ header { display: flex; align-items: center; gap: 12px; min-height: 36px; positi
 header:empty { display: none; }
 .timer { flex: 1; height: 12px; border-radius: 6px; background: var(--red-deep); overflow: hidden; }
 .timer i { display: block; height: 100%; background: var(--gold); border-radius: 6px; transform-origin: left; }
-.menu { margin-left: auto; position: relative; }
+.sound { margin-left: auto; background: none; color: var(--snow); font-weight: 700; white-space: nowrap; min-height: 40px; padding: 6px 4px; }
+.menu { position: relative; }
 .menu summary { list-style: none; cursor: pointer; padding: 8px 4px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .menu summary::-webkit-details-marker { display: none; }
 .menu > div { position: absolute; right: 0; top: 100%; width: 220px; padding: 8px; border-radius: 14px; background: var(--ink); display: grid; gap: 6px; }
@@ -115,7 +116,26 @@ div.offer { background: var(--red-deep); }
 .who { white-space: nowrap; }
 .events { display: grid; gap: 10px; }
 .events li { display: grid; grid-template-columns: 40px 1fr; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--red-deep); }
-.events .ouch { background: var(--snow); color: var(--ink); }
+.events li { animation: pop-in .4s calc(var(--i, 0) * .35s + .1s) cubic-bezier(.2, 1.4, .4, 1) backwards; }
+.events .icon { font-size: 34px; }
+.events .yours { background: var(--gold); color: var(--ink); }
+
+/* you've been hit: the whole screen changes */
+html.attacked { --red: #1c2f8f; --red-deep: #13226b; }
+.attacks { display: grid; gap: 12px; }
+.attack { background: var(--snow); color: var(--ink); border-radius: 24px; padding: 16px 18px 20px; text-align: center; animation: shake .5s calc(var(--i) * .7s + .4s) linear backwards; }
+.attack h1 { font-size: 34px; }
+.attack p { font-size: 22px; font-weight: 800; color: var(--red); }
+.attack-icon { display: block; font-size: 116px; line-height: 1.1; animation: slam .42s calc(var(--i) * .7s) cubic-bezier(.5, 0, .9, .6) backwards; }
+.attack ~ .attack .attack-icon { font-size: 72px; }
+.attack.safe { background: var(--pine); color: var(--snow); }
+.attack.safe p { color: var(--snow); }
+.struck .lane-run { animation: shake .5s .5s linear 2; }
+.struck .lane-name { font-weight: 800; }
+.rider i { position: absolute; font-style: normal; font-size: .95em; left: calc(-70% - var(--n) * 75%); top: 0; animation: slam .42s .3s cubic-bezier(.5, 0, .9, .6) backwards; }
+@keyframes slam { from { transform: scale(5); opacity: 0; } 70% { opacity: 1; } to { transform: scale(1); } }
+@keyframes pop-in { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes shake { 0%, 100% { transform: translateX(0) rotate(0); } 15% { transform: translateX(-10px) rotate(-1.5deg); } 35% { transform: translateX(9px) rotate(1.5deg); } 55% { transform: translateX(-6px) rotate(-1deg); } 75% { transform: translateX(4px) rotate(.5deg); } }
 .question { flex: 1; align-content: start; }
 .question h1 { font-size: 29px; margin-bottom: 4px; }
 .crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 16px; }
@@ -124,8 +144,12 @@ div.offer { background: var(--red-deep); }
 .answers button { min-height: 62px; font-size: 20px; font-weight: 600; text-align: left; padding: 12px 18px; border-radius: 16px; line-height: 1.2; }
 .answers button:disabled { opacity: .55; }
 .answers button.chosen, .ballot button.chosen { background: var(--gold); opacity: 1; }
-.snowed button { filter: blur(9px); }
-.snow { position: absolute; inset: -6px; display: grid; place-items: center; text-align: center; padding: 20px; font-size: 22px; font-weight: 800; color: var(--ink); background: rgba(255, 255, 255, .72); border-radius: 20px; pointer-events: none; }
+.snowed button { filter: blur(2.8px); }
+.snow-note { font-weight: 700; text-align: center; }
+.snow { position: absolute; inset: -6px; border-radius: 20px; pointer-events: none; overflow: hidden; background: rgba(255, 255, 255, .3); }
+.snow::before, .snow::after { content: ""; position: absolute; inset: -120px 0 0; background-image: radial-gradient(circle at 20px 30px, #c9d8f0 5px, transparent 6px), radial-gradient(circle at 70px 90px, #dfe8f7 8px, transparent 9px), radial-gradient(circle at 105px 45px, #fff 4px, transparent 5px); background-size: 120px 120px; animation: snowfall 1.6s linear infinite; }
+.snow::after { --fall: 80px; background-size: 80px 80px; opacity: .8; animation-duration: 1s; }
+@keyframes snowfall { from { transform: translateY(0); } to { transform: translateY(var(--fall, 120px)); } }
 .result { padding: 14px 16px; border-radius: 16px; background: var(--red-deep); }
 .result.good { background: var(--pine); }
 .answers.shown { gap: 6px; }
@@ -172,4 +196,4 @@ div.offer { background: var(--red-deep); }
 .tv .wait, .tv .crumb, .tv .track-note, .tv .level { font-size: 20px; }
 .tv .answers button:disabled { opacity: 1; font-size: 26px; min-height: 80px; }
 
-@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } .attack, .attack-icon, .events li, .struck .lane-run, .rider i, .snow::before, .snow::after { animation: none; } }

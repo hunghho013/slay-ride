@@ -15,7 +15,7 @@ const BETS = [
 const GIFTS = {
   snowball: ['☃️', 'Snowball', 'Knock someone back 3 spaces', true],
   freeze: ['🧊', 'Freeze', 'Someone can only bet Trot this round', true],
-  blizzard: ['🌨️', 'Blizzard', 'Snow covers someone’s answers for 5 seconds', true],
+  blizzard: ['🌨️', 'Blizzard', 'Snow blurs someone’s answers for most of the question', true],
   swipe: ['🧤', 'Sticky mittens', 'Steal a gift, or 2 spaces if they have none', true],
   boost: ['🚀', 'Rocket sleigh', 'Move double if you’re right this round', false],
   cocoa: ['☕', 'Hot cocoa', 'Blocks the next attack on you by itself', false],
@@ -47,11 +47,17 @@ const byId = id => S.players.find(p => p.id === id) || { name: 'Someone', animal
 const who = p => `<span class="who"><span aria-hidden="true">${p.animal}</span> ${esc(p.id === S.you?.id ? 'You' : p.name)}</span>`;
 const names = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list.at(-1);
 
+const landed = e => e.outcome === 'hit' || e.outcome === 'spaces';
+const attacksOnMe = () => S.phase === 'mischief' && S.you ? S.events.filter(e => e.to === S.you.id) : [];
+const leftNow = () => S.paused ? S.left : Math.max(0, localDeadline - performance.now());
+const BLIZZARD = 0.8; // how much of the question it covers
+
 function track(list = S.players) {
+  const struck = id => S.phase === 'mischief' ? S.events.filter(e => (e.to === id && landed(e)) || (e.type === 'boost' && e.from === id)) : [];
   return `<section class="track" aria-label="The race">${list.map(p => `
-    <div class="lane${p.id === S.you?.id ? ' mine' : ''}${p.online ? '' : ' away'}">
+    <div class="lane${p.id === S.you?.id ? ' mine' : ''}${p.online ? '' : ' away'}${struck(p.id).length ? ' struck' : ''}">
       <span class="lane-name">${esc(p.name)}</span>
-      <span class="lane-run"><canvas data-lane="${p.id}" aria-hidden="true"></canvas><span class="rider" data-rider="${p.id}" aria-hidden="true">${p.animal}</span></span>
+      <span class="lane-run"><canvas data-lane="${p.id}" aria-hidden="true"></canvas><span class="rider" data-rider="${p.id}" aria-hidden="true">${p.animal}${struck(p.id).map((e, i) => `<i style="--n:${i}">${GIFTS[e.type][0]}</i>`).join('')}</span></span>
       <span class="lane-pos" data-pos="${p.id}"></span>
     </div>`).join('')}
     <p class="track-note">First to ${S.finish} wins</p></section>`;
@@ -69,7 +75,7 @@ const readyBar = () => S.you ? `<div class="dock"><button class="primary" data-a
 
 const rules = () => `<details class="rules"><summary>How to play</summary>
   <ol>
-    <li><b>Last place picks</b> the category and difficulty.</li>
+    <li><b>A random player picks</b> the category and difficulty. Everyone gets a turn before anyone goes twice.</li>
     <li><b>Bet before you see the question.</b> Trot is safe, Gallop is braver, and Fly wins or loses the most.</li>
     <li><b>Answer on your phone.</b> Right answers move you forward. The fastest right answer gets 1 extra space.</li>
     <li><b>Play gifts</b> when you bet, to slow your friends down. You start with one, and earn more with 2 right answers in a row.</li>
@@ -140,7 +146,7 @@ const screens = {
 
   pick() {
     const mine = S.you?.id === S.pickerId, p = byId(S.pickerId);
-    return `${track()}<section class="stage"><h1>${mine ? 'You’re last, so you pick' : `${esc(p.name)} picks the question`}</h1>
+    return `${track()}<section class="stage"><h1>${mine ? 'Your turn! Pick the question' : `${esc(p.name)} picks the question`}</h1>
       <div class="offers">${S.offers.map((o, i) => mine
         ? `<button class="offer" data-pick="${i}"><b>${esc(o.category)}</b>${levelTag(o.level)}</button>`
         : `<div class="offer"><b>${esc(o.category)}</b>${levelTag(o.level)}</div>`).join('')}</div></section>`;
@@ -161,27 +167,40 @@ const screens = {
   },
 
   mischief() {
-    const line = e => {
-      const a = byId(e.from), b = e.to && byId(e.to), g = GIFTS[e.type], you = S.you?.id;
-      const A = who(a), B = b && (b.id === you ? '<span class="who">you</span>' : who(b)), poss = b && (b.id === you ? 'Your' : esc(b.name) + '’s');
-      const main = {
-        snowball: `${A} threw a snowball at ${B}`, freeze: `${A} froze ${B}`, blizzard: `${A} sent a blizzard to ${B}`,
-        swipe: `${A} reached for ${b && b.id === you ? '<span class="who">your</span>' : `${B}’s`} gifts`, boost: `${A} fired up a rocket sleigh`,
+    const you = S.you?.id, mine = attacksOnMe().filter(e => e.outcome !== 'missed'), hit = mine.some(landed);
+    const outcome = e => {
+      const b = e.to && byId(e.to), poss = b && (b.id === you ? 'Your' : esc(b.name) + '’s');
+      if (e.outcome === 'blocked') return `${poss} hot cocoa blocked it.`;
+      if (e.outcome === 'missed') return 'It missed in all the chaos. They keep the gift.';
+      return {
+        snowball: e.moved ? `Back ${spaces(e.moved)}` : 'Still at the start, so no harm done',
+        freeze: 'Trot only this round', blizzard: 'Good luck reading the answers',
+        swipe: e.outcome === 'hit' ? 'One gift stolen' : e.moved ? `No gifts there, so they took ${spaces(e.moved)}` : 'Nothing there to steal',
+        boost: 'Double distance for a right answer',
       }[e.type];
-      const then = e.outcome === 'blocked' ? `${poss} hot cocoa blocked it.` : e.outcome === 'missed' ? 'It missed in all the chaos. They keep the gift.' : {
-        snowball: e.moved ? `Back ${spaces(e.moved)}.` : 'Still at the start, so no harm done.', freeze: 'Trot only this round.', blizzard: 'Good luck reading those answers.',
-        swipe: e.outcome === 'spaces' ? e.moved ? `No gifts there, so they took ${spaces(e.moved)}.` : 'Nothing there to steal.' : 'One gift stolen.', boost: 'Double distance for a right answer.',
-      }[e.type];
-      return `<li class="${b && b.id === you && e.outcome !== 'blocked' && e.outcome !== 'missed' ? 'ouch' : ''}"><span class="icon" aria-hidden="true">${g[0]}</span><span><b>${main}</b><br>${then}</span></li>`;
     };
-    return `${track()}<section class="stage"><h1>Mischief!</h1><ul class="events">${S.events.map(line).join('')}</ul></section>${readyBar()}`;
+    // If it happened to you, it takes over your whole screen.
+    const hero = (e, i) => {
+      const a = esc(byId(e.from).name);
+      const title = e.outcome === 'blocked' ? `You blocked ${a}!` : { snowball: `${a} hit you with a snowball!`, freeze: `${a} froze you!`, blizzard: `${a} sent you a blizzard!`, swipe: `${a} robbed you!` }[e.type];
+      return `<div class="attack${landed(e) ? '' : ' safe'}" style="--i:${i}"><span class="attack-icon" aria-hidden="true">${e.outcome === 'blocked' ? '☕' : GIFTS[e.type][0]}</span><h1>${title}</h1><p>${outcome(e)}</p></div>`;
+    };
+    const line = (e, i) => {
+      const A = who(byId(e.from)), B = e.to && who(byId(e.to));
+      const main = { snowball: `${A} threw a snowball at ${B}`, freeze: `${A} froze ${B}`, blizzard: `${A} sent a blizzard to ${B}`, swipe: `${A} tried to rob ${B}`, boost: `${A} fired up a rocket sleigh` }[e.type];
+      return `<li class="${e.from === you && (landed(e) || e.type === 'boost') ? 'yours' : ''}" style="--i:${i + mine.length}"><span class="icon" aria-hidden="true">${GIFTS[e.type][0]}</span><span><b>${main}</b><br>${outcome(e)}</span></li>`;
+    };
+    const rest = S.events.filter(e => !mine.includes(e));
+    return `${mine.length ? `<section class="attacks">${mine.map(hero).join('')}</section>` : '<h1 class="sr">Mischief!</h1><canvas class="sweater plain" data-knit="Mischief" aria-hidden="true"></canvas>'}
+      ${rest.length ? `<section class="stage">${mine.length ? `<h2>${hit ? 'It wasn’t just you' : 'Meanwhile'}</h2>` : ''}<ul class="events">${rest.map(line).join('')}</ul></section>` : ''}${track()}${readyBar()}`;
   },
 
   question() {
-    const y = S.you, stuck = !y || y.waiting || y.answer !== null, snow = y && y.blizzard && y.answer === null && S.total - S.left < 5000;
-    return `<section class="stage question"><p class="crumb">${esc(S.q.category)} ${levelTag(S.q.level)}${y && y.bet && !y.waiting ? `<span>You bet ${BETS.find(b => b[0] === y.bet)[1]}</span>` : ''}</p>
+    const y = S.you, stuck = !y || y.waiting || y.answer !== null, snow = y && y.blizzard && y.answer === null && leftNow() > S.total * (1 - BLIZZARD);
+    const bet = y && y.bet && !y.waiting ? `${y.frozen ? '🧊 Frozen to ' : y.boost ? '🚀 You bet ' : 'You bet '}${BETS.find(b => b[0] === y.bet)[1]}` : '';
+    return `<section class="stage question"><p class="crumb">${esc(S.q.category)} ${levelTag(S.q.level)}${bet ? `<span>${bet}</span>` : ''}</p>
       <h1>${esc(S.q.text)}</h1>
-      <div class="answers${snow ? ' snowed' : ''}">${S.q.options.map((o, i) => `<button data-answer="${i}" ${stuck ? 'disabled' : ''} class="${y?.answer === i ? 'chosen' : ''}">${esc(o)}</button>`).join('')}${snow ? '<p class="snow">Blizzard! Your answers are under here somewhere.</p>' : ''}</div>
+      <div class="answers${snow ? ' snowed' : ''}">${S.q.options.map((o, i) => `<button data-answer="${i}" ${stuck ? 'disabled' : ''} class="${y?.answer === i ? 'chosen' : ''}">${esc(o)}</button>`).join('')}${snow ? '<div class="snow" aria-hidden="true"></div>' : ''}</div>${snow ? '<p class="snow-note">🌨️ Blizzard! Squint hard.</p>' : ''}
       ${waitLine()}</section>${TV ? track() : ''}`;
   },
 
@@ -234,6 +253,8 @@ const screens = {
 };
 const fact = q => `<p class="fact">${esc(q.fact)} ${/^https:\/\//.test(q.source || '') ? `<a href="${esc(q.source)}" target="_blank" rel="noopener">Source</a>` : ''}</p>`;
 
+const soundLabel = () => Sound.audible() ? 'Sound on' : 'Sound off';
+const soundButton = () => `<button class="sound" data-act="sound">${soundLabel()}</button>`;
 function menu() {
   if (!S.you || S.phase === 'lobby' || S.phase === 'final') return '';
   return `<details class="menu"${ui.menu ? ' open' : ''}><summary>Menu</summary><div>${isHost() ? `
@@ -245,6 +266,7 @@ function menu() {
 // ---------- drawing ----------
 function render(force) {
   if (!S) {
+    Sound.sync(null, null); document.documentElement.classList.remove('attacked');
     const key = 'home' + JSON.stringify(home);
     if (key === lastKey && !force) return;
     lastKey = key; phaseKey = '';
@@ -257,7 +279,8 @@ function render(force) {
   if (newPhase) {
     phaseKey = pk;
     Object.assign(ui, { bet: null, gift: null, target: null, guess: '', menu: false });
-    if (S.phase === 'mischief' && S.events.some(e => e.to === S.you?.id && e.outcome !== 'blocked')) navigator.vibrate?.([80, 40, 80]);
+    if (attacksOnMe().some(landed)) navigator.vibrate?.([120, 60, 120, 60, 300]);
+    playEffect();
   }
   // Rebuild only when this person's screen really changes, so typing and scrolling are never interrupted.
   const people = S.players.map(p => [p.id, p.online, p.name]);
@@ -268,17 +291,35 @@ function render(force) {
     const again = Object.entries(sel).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`)[0];
     app.className = (TV ? 'tv ' : '') + 'is-' + name;
     app.innerHTML = (S.paused && joined ? `<div class="paused"><p>Paused</p>${isHost() ? '<button data-act="resume">Resume</button>' : `<p>${esc(byId(S.hostId).name)} can resume the game</p>`}</div>` : '')
-      + (joined || TV ? `<header>${timer()}${menu()}</header>` : '') + screens[name]();
+      + (joined || TV ? `<header>${timer()}${S.phase === 'lobby' ? '' : soundButton()}${menu()}</header>` : '') + screens[name]();
     paintStatic();
     if (newPhase) { scrollTo(0, 0); if (joined) app.focus({ preventScroll: true }); }
     else { scrollTo(0, y); const el = (focus && focus !== 'app' && document.getElementById(focus)) || (again && $(again)); if (el) { el.focus({ preventScroll: true }); el.setSelectionRange?.(el.value.length, el.value.length); } }
     clearTimeout(ui.snowTimer);
-    if (S.phase === 'question' && $('.snowed')) ui.snowTimer = setTimeout(() => { $('.snowed')?.classList.remove('snowed'); $('.snow')?.remove(); }, 5000 - (S.total - S.left));
+    if ($('.snowed') && !S.paused) ui.snowTimer = setTimeout(() => { $('.snowed')?.classList.remove('snowed'); $('.snow')?.remove(); $('.snow-note')?.remove(); }, leftNow() - S.total * (1 - BLIZZARD));
   }
+  document.documentElement.classList.toggle('attacked', attacksOnMe().some(landed));
+  playMusic();
   const w = $('[data-wait]');
   if (w) { const t = waiting(); if (w.textContent !== t) w.textContent = t; }
   tickTimer();
   animateLanes();
+}
+
+// The host's phone (or the big screen) is the speaker, unless people choose otherwise.
+function playMusic() {
+  Sound.setDefault(TV || isHost());
+  const on = ['question', 'number'].includes(S.phase) && !S.paused && leftNow() > 300;
+  Sound.sync(S.phase + S.round, on ? (S.total - leftNow()) / 1000 : null, S.total / 1000);
+  const b = $('.sound');
+  if (b) b.textContent = soundLabel();
+}
+function playEffect() {
+  Sound.sync(null, null);
+  const r = me()?.result;
+  if (S.phase === 'mischief') Sound.effect(attacksOnMe().some(landed) ? 'hit' : 'mischief');
+  if (S.phase === 'reveal') Sound.effect(!r ? 'gong' : r.right ? 'right' : 'wrong');
+  if (S.phase === 'numberReveal') Sound.effect(r?.moved ? 'right' : 'gong');
 }
 
 function paintStatic() {
@@ -287,7 +328,7 @@ function paintStatic() {
 function tickTimer() {
   const bar = $('.timer i');
   if (!bar || S.left === null) return;
-  const left = S.paused ? S.left : Math.max(0, localDeadline - performance.now());
+  const left = leftNow();
   bar.style.transition = 'none';
   bar.style.transform = `scaleX(${left / S.total})`;
   if (S.paused) return;
@@ -346,6 +387,7 @@ app.addEventListener('click', async e => {
   if (d.act === 'create') return Net.create();
   if (d.act === 'resume-room') return Net.resume();
   if (d.act === 'home') return Net.home();
+  if (d.act === 'sound') return Sound.toggle();
   if (d.act === 'share') { navigator.share({ title: 'Slay Ride', text: `Join my race. The room code is ${S.room}.`, url: S.url }).catch(() => {}); return; }
   if (d.act) act(d.act, d.id ? { id: d.id } : {});
 });
@@ -379,6 +421,8 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', keepAwake);
 app.addEventListener('click', keepAwake);
+app.addEventListener('click', e => { if (S && !e.target.closest('.sound')) { Sound.setDefault(TV || isHost()); Sound.unlock(); } });
+Sound.onChange(() => { if (S) playMusic(); });
 
 Net.start({
   onState(state) { S = state; if (S.left !== null) localDeadline = performance.now() + S.left; render(); },

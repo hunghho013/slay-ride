@@ -40,6 +40,7 @@ class Game {
     this.cats = load();
     this.phase = 'lobby';
     this.round = 0;
+    this.picked = [];
     this.paused = false;
     this.deadline = null;
   }
@@ -156,7 +157,7 @@ class Game {
         const bet = pickOne({ easy: ['gallop', 'fly', 'fly'], medium: ['trot', 'gallop', 'fly'], hard: ['trot', 'trot', 'gallop'] }[q.level]);
         return { type: 'bet', bet, ...(use && { gift, target: pickOne(this.players.filter(x => x !== p)).id }) };
       }
-      case 'question': return { type: 'answer', i: Math.random() < ROBOT_RIGHT[q.level] ? q.correct : pickOne([0, 1, 2, 3].filter(i => i !== q.correct)) };
+      case 'question': return { type: 'answer', i: Math.random() < ROBOT_RIGHT[q.level] * (p.blizzard ? 0.6 : 1) ? q.correct : pickOne([0, 1, 2, 3].filter(i => i !== q.correct)) };
       case 'number': {
         const year = q.answer > 1500 && q.answer < 2100 && Number.isInteger(q.answer) && !q.unit;
         return { type: 'guess', n: Math.round(year ? q.answer + between(-30, 30) : q.answer * between(0.5, 1.6)) };
@@ -168,9 +169,9 @@ class Game {
   // ---------- saving ----------
   // Lets the room creator's phone reload the page without ending everyone's game.
   save() {
-    const { settings, phase, round, q, events, pickerId, lastPicker, hostId, ownerId, order, awards } = this;
+    const { settings, phase, round, q, events, pickerId, picked, hostId, ownerId, order, awards } = this;
     return JSON.parse(JSON.stringify({
-      settings, phase, round, q, events, pickerId, lastPicker, hostId, ownerId, order, awards,
+      settings, phase, round, q, events, pickerId, picked, hostId, ownerId, order, awards,
       offers: (this.offers || []).map(o => ({ cat: o.cat.id, level: o.level })),
       players: this.players.map(({ offTimer, ...p }) => p),
       left: this.deadline ? (this.paused ? this.left : Math.max(1000, this.deadline - this.now())) : null,
@@ -180,6 +181,7 @@ class Game {
   }
   restore({ offers, left, elapsed, hold, ...rest }) {
     Object.assign(this, rest);
+    this.picked = rest.picked || []; // games saved by an older version
     this.offers = offers.map(o => ({ cat: this.cats.find(c => c.id === o.cat), level: o.level })).filter(o => o.cat);
     this.phaseStart = this.now() - elapsed;
     if (left === null) return;
@@ -217,7 +219,8 @@ class Game {
     if (!this.pool('quiz').length) return;
     this.players.forEach(p => this.resetPlayer(p));
     this.round = 0;
-    this.lastPicker = null;
+    this.pickerId = null;
+    this.picked = [];
     this.startRound();
   }
 
@@ -247,13 +250,22 @@ class Game {
       this.q = { ...this.draw(cat), category: cat.name };
       return this.enter(special);
     }
-    const here = this.online.length ? this.online : this.players;
-    const low = Math.min(...here.map(p => p.pos));
-    const last = here.filter(p => p.pos === low);
-    const picker = pickOne(last.length > 1 ? last.filter(p => p.id !== this.lastPicker) : last);
-    this.pickerId = this.lastPicker = picker.id;
+    this.pickerId = this.nextPicker().id;
     this.offers = this.makeOffers();
     this.enter('pick');
+  }
+
+  // Random, but everyone gets a turn before anyone picks twice.
+  nextPicker() {
+    const here = this.online.length ? this.online : this.players;
+    let left = here.filter(p => !this.picked.includes(p.id));
+    if (!left.length) {
+      this.picked = [];
+      left = here.length > 1 ? here.filter(p => p.id !== this.pickerId) : here;
+    }
+    const p = pickOne(left);
+    this.picked.push(p.id);
+    return p;
   }
 
   // Three choices: different categories where possible, and never the same category and level twice.

@@ -170,6 +170,26 @@ test('results and mischief wait for everyone to tap ready, with no clock', () =>
   assert.equal(g.phase, phase, 'an empty room stays put');
 });
 
+test('the picker is random, and everyone gets a turn before anyone picks twice', () => {
+  const { g } = make(4); g.start(); const picks = [];
+  for (let i = 0; i < 40; i++) picks.push(g.nextPicker().id);
+  const orders = new Set();
+  g.picked = [];
+  for (let i = 0; i < 30; i++) { const four = [0, 1, 2, 3].map(() => g.nextPicker().id); assert.equal(new Set(four).size, 4); orders.add(four.join()); }
+  assert.ok(orders.size > 5, 'always the same order');
+});
+
+test('a game saved before random pickers existed still carries on', () => {
+  for (const phase of ['question', 'reveal']) {
+    const a = make(3); a.g.start(); until(a.g, a.clock, phase);
+    const { picked, ...old } = JSON.parse(JSON.stringify(a.g.save()));
+    assert.ok(picked.length);
+    const b = make(0); b.g.restore(old); b.g.players.forEach(p => b.g.setOnline(p, true));
+    const r = b.g.round; for (let i = 0; i < 40; i++) b.clock.step();
+    assert.ok(b.g.round > r);
+  }
+});
+
 test('late arrivals start level with last place and wait for the next round', () => {
   const { g } = make(2); g.start(); g.players[0].pos = 9; g.players[1].pos = 5;
   g.join('Late'); const l = g.players[2];

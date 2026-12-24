@@ -10,6 +10,8 @@ A holiday trivia race for 2 to 7 people, each on their own phone.
 2. Everyone else opens the same link and types the 4-letter code, or scans the QR code on the host's phone.
 3. The host taps **Start the race**. Betting and answering are timed, but results wait until everyone taps ready.
 
+Music plays from the host's phone. Anyone can tap **Sound on** or **Sound off** at the top of their own screen.
+
 Want to try it alone? Create a room and tap **Add a robot**.
 
 The host's browser runs the game, so the host should keep the page open with the screen on. If a page reloads, it picks up where it left off. Phones connect directly to the host, introduced by the free [PeerJS](https://peerjs.com) service. Being on the same wifi works best, though some guest networks block phones from reaching each other. For a big screen, add `&tv` to the end of the room's link.
