@@ -65,7 +65,7 @@ function waiting() {
   return list.length ? `Waiting for ${names(list)}` : 'Everyone is in';
 }
 const waitLine = () => `<p class="wait" data-wait role="status">${esc(waiting())}</p>`;
-const readyBar = () => S.you ? `<div class="dock"><button class="primary" data-act="ready" ${S.you.ready ? 'disabled' : ''}>${S.you.ready ? 'Ready' : 'Ready for the next round'}</button>${waitLine()}</div>` : waitLine();
+const readyBar = () => S.you ? `<div class="dock"><button class="primary" data-act="ready" ${S.you.ready ? 'disabled' : ''}>${S.you.ready ? 'Ready' : S.phase === 'mischief' ? 'Ready for the question' : S.players.some(p => p.pos >= S.finish) ? 'See who won' : 'Ready for the next round'}</button>${waitLine()}</div>` : waitLine();
 
 const rules = () => `<details class="rules"><summary>How to play</summary>
   <ol>
@@ -74,6 +74,7 @@ const rules = () => `<details class="rules"><summary>How to play</summary>
     <li><b>Answer on your phone.</b> Right answers move you forward. The fastest right answer gets 1 extra space.</li>
     <li><b>Play gifts</b> when you bet, to slow your friends down. You start with one, and earn more with 2 right answers in a row.</li>
     <li><b>Every few rounds</b> there is a closest guess or a “most likely to” vote. Match the group’s vote to move 2 spaces.</li>
+    <li><b>Take your time with the results.</b> The next round starts when everyone taps ready.</li>
   </ol>
   <h3>Gifts</h3>
   <ul class="gift-list">${Object.values(GIFTS).map(g => `<li><span aria-hidden="true">${g[0]}</span><span><b>${g[1]}</b><br>${g[2]}</span></li>`).join('')}</ul>
@@ -173,7 +174,7 @@ const screens = {
       }[e.type];
       return `<li class="${b && b.id === you && e.outcome !== 'blocked' && e.outcome !== 'missed' ? 'ouch' : ''}"><span class="icon" aria-hidden="true">${g[0]}</span><span><b>${main}</b><br>${then}</span></li>`;
     };
-    return `${track()}<section class="stage"><h1>Mischief!</h1><ul class="events">${S.events.map(line).join('')}</ul></section>`;
+    return `${track()}<section class="stage"><h1>Mischief!</h1><ul class="events">${S.events.map(line).join('')}</ul></section>${readyBar()}`;
   },
 
   question() {
@@ -236,8 +237,8 @@ const fact = q => `<p class="fact">${esc(q.fact)} ${/^https:\/\//.test(q.source 
 function menu() {
   if (!S.you || S.phase === 'lobby' || S.phase === 'final') return '';
   return `<details class="menu"${ui.menu ? ' open' : ''}><summary>Menu</summary><div>${isHost() ? `
-    <button data-act="${S.paused ? 'resume' : 'pause'}">${S.paused ? 'Resume' : 'Pause'}</button>
-    <button data-act="skip" ${S.paused ? 'disabled' : ''}>Skip this step</button><button data-act="end">End the game now</button>` : ''}
+    ${S.total ? `<button data-act="${S.paused ? 'resume' : 'pause'}">${S.paused ? 'Resume' : 'Pause'}</button>` : ''}
+    <button data-act="skip" ${S.paused ? 'disabled' : ''}>${S.total ? 'Skip this step' : 'Move on without waiting'}</button><button data-act="end">End the game now</button>` : ''}
     ${offRoom() ? `<p>Room code: <b>${S.room}</b></p>` : ''}<button data-act="leave">${Net.hosting() ? 'Close the room' : 'Leave the game'}</button></div></details>`;
 }
 

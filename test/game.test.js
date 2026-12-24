@@ -15,6 +15,9 @@ const make = (n, opts = {}) => {
   const clock = fakeClock();
   const g = new Game({ load: () => loadCategories(() => {}), clock, ...opts });
   for (let i = 0; i < n; i++) g.join('P' + i);
+  // Result screens have no clock, so when nothing is scheduled everyone taps ready.
+  const tick = clock.step;
+  clock.step = () => { if (!tick()) [...g.players].forEach(p => g.act(p, { type: 'ready' })); };
   return { g, clock };
 };
 const until = (g, clock, phase) => { for (let i = 0; i < 500 && g.phase !== phase; i++) clock.step(); assert.equal(g.phase, phase); };
@@ -40,7 +43,7 @@ function playThrough(n, length) {
       if (phase === 'question') go(rand(5, 17) * 1e3, () => g.act(p, { type: 'answer', i: Math.random() < .6 ? g.q.correct : wrong(g) }));
       if (phase === 'number') go(rand(10, 25) * 1e3, () => g.act(p, { type: 'guess', n: Math.round(g.q.answer * rand(.5, 1.5)) }));
       if (phase === 'vote') go(rand(5, 18) * 1e3, () => g.act(p, { type: 'vote', id: g.players[Math.random() * n | 0].id }));
-      if (/eveal/.test(phase)) go(rand(7, 18) * 1e3, () => g.act(p, { type: 'ready' }));
+      if (/eveal|mischief/.test(phase)) go(rand(7, 18) * 1e3, () => g.act(p, { type: 'ready' }));
     }
   };
   for (let i = 0; i < 20000 && g.phase !== 'final'; i++) {
@@ -145,6 +148,26 @@ test('locked phones do not hold up the game, and the host role moves on', () => 
   assert.equal(g.paused, false);
   g.setOnline(a, true);
   assert.equal(g.hostId, a.id, 'the original host gets the controls back');
+});
+
+test('results and mischief wait for everyone to tap ready, with no clock', () => {
+  const { g, clock } = make(3); g.start(); const [a, b, c] = g.players;
+  a.gifts = ['snowball'];
+  toQuestion(g, [{ gift: 'snowball', target: b.id }]);
+  for (const phase of ['mischief', 'reveal']) {
+    if (phase === 'reveal') g.players.forEach(p => g.act(p, { type: 'answer', i: 0 }));
+    assert.equal(g.phase, phase);
+    assert.equal(g.view(a).left, null); assert.equal(g.view(a).total, null);
+    assert.ok(g.players.every(p => !p.ready), 'ready taps must not carry over');
+    g.act(a, { type: 'ready' }); g.act(b, { type: 'ready' });
+    assert.equal(g.phase, phase);
+    if (phase === 'mischief') g.act(c, { type: 'ready' }); else g.setOnline(c, false); // a dead phone doesn't block
+    assert.notEqual(g.phase, phase);
+  }
+  g.choose(0); g.next(); g.next(); if (g.phase === 'question') g.next();
+  g.setOnline(a, false); g.setOnline(b, false);
+  const { phase } = g; for (let i = 0; i < 3; i++) g.checkDone();
+  assert.equal(g.phase, phase, 'an empty room stays put');
 });
 
 test('late arrivals start level with last place and wait for the next round', () => {

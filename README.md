@@ -8,7 +8,7 @@ A holiday trivia race for 2 to 7 people, each on their own phone.
 
 1. One person opens the link and taps **Create a room**. They are the host.
 2. Everyone else opens the same link and types the 4-letter code, or scans the QR code on the host's phone.
-3. The host taps **Start the race**.
+3. The host taps **Start the race**. Betting and answering are timed, but results wait until everyone taps ready.
 
 Want to try it alone? Create a room and tap **Add a robot**.
 

@@ -7,7 +7,8 @@ const LEVELS = ['easy', 'medium', 'hard'];
 const MIN_PLAYERS = 2, MAX_PLAYERS = 7, MAX_GIFTS = 3, MAX_HITS_PER_ROUND = 2;
 const ANIMALS = ['🦌', '🐧', '🐻', '🦙', '🐐', '🐈', '🦆'];
 const LENGTHS = { short: 30, standard: 60, long: 90 };
-const SECONDS = { pick: 15, bet: 25, mischief: 6, question: 20, reveal: 16, number: 30, numberReveal: 14, vote: 25, voteReveal: 12 };
+const SECONDS = { pick: 15, bet: 25, question: 20, number: 30, vote: 25 };
+const NO_RUSH = ['mischief', 'reveal', 'numberReveal', 'voteReveal']; // no clock: these wait until everyone taps ready
 const BETS = { trot: { win: 2, lose: 0 }, gallop: { win: 3, lose: 1 }, fly: { win: 5, lose: 4 } };
 const GIFTS = {
   snowball: { target: true }, freeze: { target: true }, blizzard: { target: true }, swipe: { target: true },
@@ -100,7 +101,7 @@ class Game {
     const host = this.byId(this.hostId);
     if ((!host || !host.online) && this.humans.length) this.hostId = this.humans[0].id;
     if (online && p.id === this.ownerId) this.hostId = p.id; // someone covers while the host is away
-    if (!this.humans.length && this.phase !== 'lobby' && this.phase !== 'final' && !this.paused) { this.pause(); this.autoPaused = true; }
+    if (!this.humans.length && this.phase !== 'lobby' && this.phase !== 'final' && !this.paused) { this.pause(); this.autoPaused = this.paused; }
     else if (online && this.autoPaused) this.resume();
     this.checkDone();
     this.onChange();
@@ -113,6 +114,7 @@ class Game {
     this.phase = phase;
     this.deadline = SECONDS[phase] ? this.now() + SECONDS[phase] * 1000 : null;
     this.phaseStart = this.now();
+    this.players.forEach(p => { p.ready = false; });
     if (this.deadline) this.timer = this.clock.setTimeout(() => this.next(), SECONDS[phase] * 1000);
     this.robotsThink();
     this.onChange();
@@ -187,10 +189,10 @@ class Game {
 
   // Move on early once every connected player has done their part.
   checkDone() {
-    if (this.paused || !this.online.length) return;
-    const done = {
+    if (this.paused || !this.humans.length) return;
+    const ready = p => p.ready || p.bot;
+    const done = NO_RUSH.includes(this.phase) ? ready : {
       bet: p => p.bet, question: p => p.answer !== null, number: p => p.answer !== null, vote: p => p.answer !== null,
-      reveal: p => p.ready || p.bot, numberReveal: p => p.ready || p.bot, voteReveal: p => p.ready || p.bot,
     }[this.phase];
     if (done && this.online.every(p => done(p) || this.sittingOut(p))) this.next();
   }
@@ -446,7 +448,7 @@ class Game {
         if (this.phase !== 'vote' || p.answer !== null) return 'Voting is closed.';
         if (!this.byId(m.id)) return 'Pick a player.';
         p.answer = m.id; break;
-      case 'ready': p.ready = true; break;
+      case 'ready': if (!NO_RUSH.includes(this.phase)) return; p.ready = true; break;
       case 'leave': this.remove(p); return;
       default: return host ? this.hostAct(m) : 'Only the host can do that.';
     }
@@ -472,7 +474,7 @@ class Game {
       case 'pause': this.pause(); break;
       case 'resume': this.resume(); this.checkDone(); break;
       case 'robot': { const e = this.addRobot(); if (e) return e; break; }
-      case 'skip': if (this.deadline) this.next(); return;
+      case 'skip': if (this.phase !== 'lobby' && this.phase !== 'final') this.next(); return;
       case 'end': if (this.phase !== 'lobby' && this.phase !== 'final') this.endGame(); return;
       case 'again': if (this.phase === 'final') { this.cats = this.load(); this.players.forEach(p => this.resetPlayer(p)); this.round = 0; this.enter('lobby'); } return;
       case 'kick': { const t = this.byId(m.id); if (t && t.id !== this.hostId) this.remove(t); return; }
@@ -510,7 +512,7 @@ class Game {
       players: this.players.map(p => ({
         id: p.id, name: p.name, animal: p.animal, color: p.color, pos: p.pos, gifts: p.gifts.length, online: p.online, bot: p.bot,
         waiting: this.sittingOut(p),
-        done: ph === 'bet' ? !!p.bet : shown ? p.ready || p.bot : p.answer !== null,
+        done: ph === 'bet' ? !!p.bet : NO_RUSH.includes(ph) ? p.ready || p.bot : p.answer !== null,
         ...(shown && { result: p.result, answer: p.answer }),
       })),
     };
