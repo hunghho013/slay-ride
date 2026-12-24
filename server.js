@@ -21,7 +21,7 @@ try { used = new Set(JSON.parse(fs.readFileSync(USED_FILE, 'utf8'))); } catch { 
 const saveUsed = set => fs.writeFile(USED_FILE, JSON.stringify([...set], null, 1), err => { if (err) console.warn('Could not save used questions:', err.message); });
 
 const streams = new Set(); // { res, token }
-const game = new Game({ load: loadCategories, used, saveUsed, onChange: broadcast });
+const game = new Game({ load: loadCategories, used, saveUsed, onChange: broadcast, onReact: r => streams.forEach(s => s.res.write(`event: react\ndata: ${JSON.stringify(r)}\n\n`)) });
 
 let queued = false;
 function broadcast() {

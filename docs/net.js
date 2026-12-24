@@ -45,6 +45,7 @@ const Net = (() => {
       this.fixed = !!saved; // a room that already has players must keep its code
       this.game = new SlayGame.Game({
         load: () => cats, used: new Set(disk.get('used') || []), saveUsed: u => disk.set('used', [...u]), onChange: () => this.changed(),
+        onReact: r => { if (role !== this) return; cb.onReact(r); this.conns.forEach(c => { if (c.hello && c.conn.open) c.conn.send({ t: 'react', r }); }); },
       });
       if (saved) {
         this.token = saved.token;
@@ -191,6 +192,7 @@ const Net = (() => {
     },
     hear(m) {
       if (m.t === 'state' && m.s) { this.seen = true; this.tries = 0; cb.onLink(null); cb.onState(m.s); }
+      if (m.t === 'react' && m.r) cb.onReact(m.r);
       if (m.t === 'reply') { this.waiting.get(m.id)?.(m.r || {}); this.waiting.delete(m.id); }
       if (m.t === 'closed') { disk.set('seat-' + this.code, null); goHome(CLOSED); }
     },
@@ -233,6 +235,7 @@ const Net = (() => {
       const t = TV ? null : disk.get('token');
       const es = this.es = new EventSource('/events' + (t ? '?token=' + encodeURIComponent(t) : ''));
       es.onmessage = e => { cb.onLink(null); cb.onState(JSON.parse(e.data)); };
+      es.addEventListener('react', e => cb.onReact(JSON.parse(e.data)));
       es.onerror = () => { cb.onLink('Lost the connection. Trying again…'); if (es.readyState === 2) setTimeout(() => { if (this.es === es) this.open(); }, 2000); };
     },
     async post(path, data) {

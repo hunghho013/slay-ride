@@ -43,7 +43,7 @@ function playThrough(n, length) {
       if (phase === 'question') go(rand(5, 17) * 1e3, () => g.act(p, { type: 'answer', i: Math.random() < .6 ? g.q.correct : wrong(g) }));
       if (phase === 'number') go(rand(10, 25) * 1e3, () => g.act(p, { type: 'guess', n: Math.round(g.q.answer * rand(.5, 1.5)) }));
       if (phase === 'vote') go(rand(5, 18) * 1e3, () => g.act(p, { type: 'vote', id: g.players[Math.random() * n | 0].id }));
-      if (/eveal|mischief/.test(phase)) go(rand(7, 18) * 1e3, () => g.act(p, { type: 'ready' }));
+      if (/eveal|mischief|twist/.test(phase)) go(rand(7, 18) * 1e3, () => g.act(p, { type: 'ready' }));
     }
   };
   for (let i = 0; i < 20000 && g.phase !== 'final'; i++) {
@@ -182,7 +182,7 @@ test('the picker is random, and everyone gets a turn before anyone picks twice',
 test('a game saved before random pickers existed still carries on', () => {
   for (const phase of ['question', 'reveal']) {
     const a = make(3); a.g.start(); until(a.g, a.clock, phase);
-    const { picked, ...old } = JSON.parse(JSON.stringify(a.g.save()));
+    const { picked, twist, twists, quizzes, ...old } = JSON.parse(JSON.stringify(a.g.save()));
     assert.ok(picked.length);
     const b = make(0); b.g.restore(old); b.g.players.forEach(p => b.g.setOnline(p, true));
     const r = b.g.round; for (let i = 0; i < 40; i++) b.clock.step();
@@ -199,6 +199,65 @@ test('the picker can choose any category at any difficulty', () => {
   assert.ok(g.act(other, { type: 'pick', i }), 'only the picker may choose');
   g.act(picker, { type: 'pick', i });
   assert.equal(g.q.category, want.cat.name); assert.equal(g.q.level, want.level);
+});
+
+test('every third trivia question is a surprise, and all three come up before a repeat', () => {
+  const { g } = make(3); g.start(); const seen = [];
+  for (let i = 0; i < 40 && seen.length < 6; i++) {
+    g.players.forEach((p, k) => { p.pos = k; });
+    if (g.phase === 'twist') { seen.push(g.twist.type); assert.equal(g.quizzes % 3, 0); if (g.twist.target) assert.equal(g.twist.target, g.players[2].id); }
+    const r = g.round; for (let n = 0; n < 9 && g.round === r; n++) g.next();
+  }
+  assert.equal(seen.length, 6);
+  assert.equal(new Set(seen.slice(0, 3)).size, 3); assert.equal(new Set(seen.slice(3)).size, 3);
+});
+
+test('surprise rounds score properly', () => {
+  const play = (twist, bets, right, setup = () => {}) => {
+    const { g, clock } = make(3); g.start(); g.players.forEach(p => { p.pos = 10; p.gifts = []; }); setup(g);
+    g.twist = twist(g); g.choose(0);
+    g.players.forEach((p, i) => g.act(p, { type: 'bet', ...bets[i] })); until(g, { step: () => g.next() }, 'question');
+    const total = g.view(null).total;
+    g.players.forEach((p, i) => { clock.setTimeout(() => {}, 500); clock.step(); g.act(p, { type: 'answer', i: right[i] ? g.q.correct : wrong(g) }); });
+    return { pos: g.players.map(p => p.pos), total, g };
+  };
+  const all = [{ bet: 'fly' }, { bet: 'gallop' }, { bet: 'fly' }];
+  assert.deepEqual(play(() => ({ type: 'double' }), all, [1, 1, 0]).pos, [21, 16, 6], 'wins double, losses do not');
+  assert.deepEqual(play(() => ({ type: 'double' }), [{ bet: 'trot', gift: 'boost' }, ...all.slice(1)], [1, 0, 0], g => { g.players[0].gifts = ['boost']; }).pos, [16, 9, 6], 'double plus rocket is triple');
+  const l = play(() => ({ type: 'lightning' }), all, [1, 1, 0]);
+  assert.equal(l.total, 10000); assert.deepEqual(l.pos, [18, 13, 6]);
+  const leader = g => { g.players[0].pos = 15; };
+  assert.deepEqual(play(g => ({ type: 'target', target: g.players[0].id }), all, [0, 1, 1], leader).pos, [9, 14, 15], 'leader wrong: 4 lost on the bet, 2 knocked back');
+  assert.deepEqual(play(g => ({ type: 'target', target: g.players[0].id }), all, [1, 1, 1], leader).pos, [21, 13, 15], 'leader right: safe');
+});
+
+test('the final stretch says who could win, and never says it wrongly', () => {
+  const { g } = make(3); g.settings.length = 'short'; g.start(); const [a, b, c] = g.players;
+  a.pos = 19; b.pos = 18; c.pos = 3;
+  assert.equal(g.view(a).stretch, true); assert.deepEqual(g.view(a).close, [a.id]);
+  g.twist = { type: 'double' }; assert.deepEqual(g.view(a).close, [a.id, b.id]);
+  g.twist = null; g.choose(0); a.gifts = b.gifts = []; c.gifts = ['freeze'];
+  g.act(a, { type: 'bet', bet: 'fly' }); g.act(b, { type: 'bet', bet: 'fly' }); g.act(c, { type: 'bet', bet: 'trot', gift: 'freeze', target: a.id });
+  assert.equal(g.phase, 'mischief'); assert.deepEqual(g.view(a).close, [], 'frozen players can only trot');
+  a.pos = 10; assert.equal(g.view(a).stretch, false);
+});
+
+test('reactions reach everyone, are limited, and change nothing in the game', () => {
+  const seen = [], { g, clock } = make(2, { onReact: r => seen.push(r) }); g.start(); const [a, b] = g.players;
+  g.act(a, { type: 'react', i: 0 }); assert.equal(seen.length, 0, 'not while picking');
+  g.enter('reveal'); const before = JSON.stringify(g.save());
+  g.act(a, { type: 'react', i: 0 }); g.act(a, { type: 'react', i: 1 }); g.act(b, { type: 'react', i: 3 });
+  assert.deepEqual(seen, [{ from: a.id, i: 0 }, { from: b.id, i: 3 }]);
+  assert.equal(g.phase, 'reveal'); a.reactedAt = b.reactedAt = undefined; assert.equal(JSON.stringify(g.save()), before);
+  for (const i of [-1, 4, 1.5, 'x', undefined]) assert.equal(typeof g.act(a, { type: 'react', i }), 'string');
+});
+
+test('robots strike back at whoever hit them, and otherwise go for the leader', () => {
+  const { g } = make(3); g.start(); const [a, b, c] = g.players; a.pos = 9; b.pos = 4; c.pos = 1;
+  assert.equal(g.robotTarget(c), a);
+  b.gifts = ['snowball']; c.gifts = [];
+  toQuestion(g, [{}, { gift: 'snowball', target: c.id }]);
+  assert.equal(g.robotTarget(c), b);
 });
 
 test('late arrivals start level with last place and wait for the next round', () => {

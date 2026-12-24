@@ -21,6 +21,13 @@ const GIFTS = {
   cocoa: ['☕', 'Hot cocoa', 'Blocks the next attack on you by itself', false],
 };
 
+const TWISTS = {
+  double: ['✨', 'Double distance', () => 'Every right answer moves you twice as far. Wrong answers cost the same.'],
+  lightning: ['⚡', 'Lightning round', () => 'Only 10 seconds to answer! The fastest right answer gets 3 extra spaces.'],
+  target: ['🎯', 'Get the leader', n => `Every right answer knocks ${n} back 1 space, unless ${n} is right too.`],
+};
+const REACTIONS = [['😂', 'Laughing'], ['😱', 'Shocked'], ['🔥', 'On fire'], ['💀', 'Dead']];
+
 let S = null, home = { busy: true }, ui = { animal: null, name: '' }, lastKey = '', phaseKey = '', localDeadline = 0;
 const shown = new Map(); // player id -> stitches currently drawn
 
@@ -52,6 +59,16 @@ const attacksOnMe = () => S.phase === 'mischief' && S.you ? S.events.filter(e =>
 const leftNow = () => S.paused ? S.left : Math.max(0, localDeadline - performance.now());
 const BLIZZARD = 0.8; // how much of the question it covers
 
+// Results play out in beats: 0 suspense, 1 the answer, 2 the sleighs move, 3 everyone can continue.
+const inReveal = () => /eveal$/.test(S.phase);
+const beat = () => inReveal() ? ui.beat ?? 3 : 3;
+
+const twistInfo = () => { const [icon, name, text] = TWISTS[S.twist.type]; return { icon, name, text: text(S.twist.target ? esc(byId(S.twist.target).name) : '') }; };
+const twistBar = () => { if (!S.twist) return ''; const t = twistInfo(); return `<p class="twist-bar"><span aria-hidden="true">${t.icon}</span><span><b>${t.name}.</b> ${t.text}</span></p>`; };
+const couldWin = () => names(S.close.map(id => id === S.you?.id ? 'you' : esc(byId(id).name))).replace(/^you/, 'You');
+const stretchBar = () => !S.stretch ? '' : `<p class="stretch-bar"><b>Final stretch!</b> ${S.close.length ? `${couldWin()} could win this round.` : 'Someone is nearly there.'}</p>`;
+const reactBar = () => S.you ? `<div class="reacts" role="group" aria-label="React">${REACTIONS.map(([e, n], i) => `<button data-react="${i}" aria-label="${n}">${e}</button>`).join('')}</div>` : '';
+
 function track(list = S.players) {
   const struck = id => S.phase === 'mischief' ? S.events.filter(e => (e.to === id && landed(e)) || (e.type === 'boost' && e.from === id)) : [];
   return `<section class="track" aria-label="The race">${list.map(p => `
@@ -60,26 +77,29 @@ function track(list = S.players) {
       <span class="lane-run"><canvas data-lane="${p.id}" aria-hidden="true"></canvas><span class="rider" data-rider="${p.id}" aria-hidden="true">${p.animal}${struck(p.id).map((e, i) => `<i style="--n:${i}">${GIFTS[e.type][0]}</i>`).join('')}</span></span>
       <span class="lane-pos" data-pos="${p.id}"></span>
     </div>`).join('')}
-    <p class="track-note">First to ${S.finish} wins</p></section>`;
+    <p class="track-note${inReveal() && ui.callout ? ' callout' : ''}" data-callout>${inReveal() && ui.callout ? esc(ui.callout) : `First to ${S.finish} wins`}</p></section>`;
 }
 const timer = () => S.total ? '<div class="timer" aria-hidden="true"><i></i></div>' : '';
 const levelTag = l => l ? `<span class="level ${l}">${l[0].toUpperCase() + l.slice(1)}</span>` : '';
 
 function waiting() {
+  if (beat() < 3) return '';
   const list = S.players.filter(p => p.online && !p.done && !p.waiting).map(p => p.id === S.you?.id ? 'you' : p.name);
   if (list.length > 3) return `Waiting for ${list.includes('you') ? `you and ${list.length - 1} others` : `${list.length} players`}`;
   return list.length ? `Waiting for ${names(list)}` : 'Everyone is in';
 }
 const waitLine = () => `<p class="wait" data-wait role="status">${esc(waiting())}</p>`;
-const readyBar = () => S.you ? `<div class="dock"><button class="primary" data-act="ready" ${S.you.ready ? 'disabled' : ''}>${S.you.ready ? 'Ready' : S.phase === 'mischief' ? 'Ready for the question' : S.players.some(p => p.pos >= S.finish) ? 'See who won' : 'Ready for the next round'}</button>${waitLine()}</div>` : waitLine();
+const readyLabel = () => beat() < 3 ? 'Wait for it…' : S.you.ready ? 'Ready' : S.phase === 'twist' ? 'Bring it on' : S.phase === 'mischief' ? 'Ready for the question' : S.players.some(p => p.pos >= S.finish) ? 'See who won' : 'Ready for the next round';
+const readyBar = () => S.you ? `<div class="dock">${S.phase === 'twist' ? '' : reactBar()}<button class="primary" data-act="ready" ${S.you.ready || beat() < 3 ? 'disabled' : ''}>${readyLabel()}</button>${waitLine()}</div>` : waitLine();
 
 const rules = () => `<details class="rules"><summary>How to play</summary>
   <ol>
     <li><b>A random player picks</b> the category and difficulty. Everyone gets a turn before anyone goes twice.</li>
     <li><b>Bet before you see the question.</b> Trot is safe, Gallop is braver, and Fly wins or loses the most.</li>
     <li><b>Answer on your phone.</b> Right answers move you forward. The fastest right answer gets 1 extra space.</li>
-    <li><b>Play gifts</b> when you bet, to slow your friends down. You start with one, and earn more with 2 right answers in a row.</li>
+    <li><b>Sabotage your friends.</b> When you bet, you can play a gift on someone. Everyone’s sabotage lands together, right before the question. You start with one random gift, and earn another each time you get 2 right in a row.</li>
     <li><b>Every few rounds</b> there is a closest guess or a “most likely to” vote. Match the group’s vote to move 2 spaces.</li>
+    <li><b>Surprise rounds</b> change the rules for one question: double distance, a 10 second lightning round, or everyone against the leader.</li>
     <li><b>Take your time with the results.</b> The next round starts when everyone taps ready.</li>
   </ol>
   <h3>Gifts</h3>
@@ -144,10 +164,15 @@ const screens = {
       ${S.you ? `<div class="dock">${host ? `<button class="primary" data-act="start" ${on < 2 ? 'disabled' : ''}>${on < 2 ? 'Waiting for 1 more player' : 'Start the race'}</button>` : `<p class="wait">${esc(byId(S.hostId).name)} will start the race</p>`}</div>` : ''}`;
   },
 
+  twist() {
+    const t = twistInfo();
+    return `<section class="surprise"><p>Surprise round!</p><span class="surprise-icon" aria-hidden="true">${t.icon}</span><h1>${t.name}</h1><p>${t.text}</p></section>${stretchBar()}${track()}${readyBar()}`;
+  },
+
   pick() {
     const mine = S.you?.id === S.pickerId, p = byId(S.pickerId), rows = new Map();
     S.offers.forEach((o, i) => rows.set(o.category, [...(rows.get(o.category) || []), { ...o, i }]));
-    return `${mine ? '' : track()}<section class="stage"><h1>${mine ? 'Your turn! Pick a category and difficulty' : `${esc(p.name)} is picking the question`}</h1>
+    return `${stretchBar()}${twistBar()}${mine ? '' : track()}<section class="stage"><h1>${mine ? 'Your turn! Pick a category and difficulty' : `${esc(p.name)} is picking the question`}</h1>
       <div class="offers">${[...rows].map(([name, levels]) => `<div class="offer" role="group" aria-label="${esc(name)}"><b>${esc(name)}</b>${mine
         ? `<span class="levels">${levels.map(o => `<button class="level ${o.level}" data-pick="${o.i}">${o.level[0].toUpperCase() + o.level.slice(1)}</button>`).join('')}</span>` : ''}</div>`).join('')}</div></section>${mine ? track() : ''}`;
   },
@@ -156,14 +181,15 @@ const screens = {
     const y = S.you, head = `<h1>${esc(S.q.category)} ${levelTag(S.q.level)}</h1>`;
     if (!y || y.bet || y.waiting) {
       const bet = y?.bet && BETS.find(b => b[0] === y.bet)[1];
-      return `${track()}<section class="stage">${head}<p class="lead">${bet ? `You bet ${bet}${y.gift ? ` and played ${GIFTS[y.gift][1].toLowerCase()}${y.target ? ` on ${esc(byId(y.target).name)}` : ''}` : ''}.` : y ? 'You join in from the next round.' : 'Bets are being placed.'}</p>${waitLine()}</section>`;
+      return `${stretchBar()}${twistBar()}${track()}<section class="stage">${head}<p class="lead">${bet ? `You bet ${bet}${y.gift ? ` and played ${GIFTS[y.gift][1].toLowerCase()}${y.target ? ` on ${esc(byId(y.target).name)}` : ''}` : ''}.` : y ? 'You join in from the next round.' : 'Bets are being placed.'}</p>${waitLine()}</section>`;
     }
-    const gifts = y.gifts.map((g, i) => ({ g, i })), sel = ui.gift != null ? y.gifts[ui.gift] : null, needs = sel && GIFTS[sel][3];
-    return `${track()}<section class="stage">${head}<p class="lead">How sure are you?</p>
-      <div class="bets" role="group" aria-label="Your bet">${BETS.map(([k, a, w, l]) => `<button class="bet ${k}" data-bet="${k}" aria-pressed="${ui.bet === k}"><b>${a}</b><span>${w}</span><span>${l}</span></button>`).join('')}</div>
-      ${gifts.length ? `<h2>Play a gift?</h2><div class="gifts">${gifts.map(({ g, i }) => `<button data-gift="${i}" aria-pressed="${ui.gift === i}" ${g === 'cocoa' ? 'disabled' : ''}><span class="icon" aria-hidden="true">${GIFTS[g][0]}</span><span><b>${GIFTS[g][1]}</b><br>${GIFTS[g][2]}</span></button>`).join('')}</div>` : ''}
-      ${needs ? `<h2>Who gets it?</h2><div class="targets">${S.players.filter(p => p.id !== y.id).map(p => `<button data-target="${p.id}" aria-pressed="${ui.target === p.id}">${who(p)}</button>`).join('')}</div>` : ''}
-      </section><div class="dock"><button class="primary" data-act="lock" ${!ui.bet || (needs && !ui.target) ? 'disabled' : ''}>${!ui.bet ? 'Choose a bet' : needs && !ui.target ? 'Choose who gets it' : 'Lock it in'}</button>${waitLine()}</div>`;
+    const more = w => S.twist?.type === 'double' ? w.replace(/\d+/, n => n * 2) : w;
+    const attacks = y.gifts.some(g => GIFTS[g][3]), gifts = y.gifts.map((g, i) => ({ g, i })), sel = ui.gift != null ? y.gifts[ui.gift] : null, needs = sel && GIFTS[sel][3];
+    return `${stretchBar()}${twistBar()}<section class="stage">${head}<p class="lead">How sure are you?</p>
+      <div class="bets" role="group" aria-label="Your bet">${BETS.map(([k, a, w, l]) => `<button class="bet ${k}" data-bet="${k}" aria-pressed="${ui.bet === k}"><b>${a}</b><span>${more(w)}</span><span>${l}</span></button>`).join('')}</div>
+      ${gifts.length ? `<h2>${attacks ? 'Sabotage someone?' : 'Your gifts'}</h2><p class="hint">${attacks ? 'Tap a gift, then choose who gets it.' : 'You have nothing to throw right now. Get 2 right in a row to earn a gift.'}</p><div class="gifts">${gifts.map(({ g, i }) => `<button data-gift="${i}" aria-pressed="${ui.gift === i}" ${g === 'cocoa' ? 'disabled' : ''}><span class="icon" aria-hidden="true">${GIFTS[g][0]}</span><span><b>${GIFTS[g][1]}</b><br>${GIFTS[g][2]}</span></button>`).join('')}</div>` : '<p class="hint">You have no gifts to sabotage anyone with. Get 2 right in a row to earn one.</p>'}
+      ${needs ? `<h2>Who gets it?</h2><div class="targets">${S.players.filter(p => p.id !== y.id).map(p => `<button data-target="${p.id}" aria-pressed="${ui.target === p.id}">${who(p)} <small>at ${p.pos}</small></button>`).join('')}</div>` : ''}
+      </section>${track()}<div class="dock"><button class="primary" data-act="lock" ${!ui.bet || (needs && !ui.target) ? 'disabled' : ''}>${!ui.bet ? 'Choose a bet' : needs && !ui.target ? 'Choose who gets it' : 'Lock it in'}</button>${waitLine()}</div>`;
   },
 
   mischief() {
@@ -191,54 +217,64 @@ const screens = {
       return `<li class="${e.from === you && (landed(e) || e.type === 'boost') ? 'yours' : ''}" style="--i:${i + mine.length}"><span class="icon" aria-hidden="true">${GIFTS[e.type][0]}</span><span><b>${main}</b><br>${outcome(e)}</span></li>`;
     };
     const rest = S.events.filter(e => !mine.includes(e));
-    return `${mine.length ? `<section class="attacks">${mine.map(hero).join('')}</section>` : '<h1 class="sr">Mischief!</h1><canvas class="sweater plain" data-knit="Mischief" aria-hidden="true"></canvas>'}
+    return `${mine.length ? `<section class="attacks">${mine.map(hero).join('')}</section>` : '<section class="sabotage-head"><h1>Sabotage!</h1></section>'}
+      <p class="hint">Players chose these while everyone was betting.</p>
       ${rest.length ? `<section class="stage">${mine.length ? `<h2>${hit ? 'It wasn’t just you' : 'Meanwhile'}</h2>` : ''}<ul class="events">${rest.map(line).join('')}</ul></section>` : ''}${track()}${readyBar()}`;
   },
 
   question() {
     const y = S.you, stuck = !y || y.waiting || y.answer !== null, snow = y && y.blizzard && y.answer === null && leftNow() > S.total * (1 - BLIZZARD);
     const bet = y && y.bet && !y.waiting ? `${y.frozen ? '🧊 Frozen to ' : y.boost ? '🚀 You bet ' : 'You bet '}${BETS.find(b => b[0] === y.bet)[1]}` : '';
-    return `<section class="stage question"><p class="crumb">${esc(S.q.category)} ${levelTag(S.q.level)}${bet ? `<span>${bet}</span>` : ''}</p>
+    return `${S.twist || S.stretch ? `<p class="chips">${S.twist ? `<span>${twistInfo().icon} ${twistInfo().name}</span>` : ''}${S.stretch ? `<span>${S.close.length ? `${couldWin()} could win!` : 'Final stretch!'}</span>` : ''}</p>` : ''}<section class="stage question"><p class="crumb">${esc(S.q.category)} ${levelTag(S.q.level)}${bet ? `<span>${bet}</span>` : ''}</p>
       <h1>${esc(S.q.text)}</h1>
       <div class="answers${snow ? ' snowed' : ''}">${S.q.options.map((o, i) => `<button data-answer="${i}" ${stuck ? 'disabled' : ''} class="${y?.answer === i ? 'chosen' : ''}">${esc(o)}</button>`).join('')}${snow ? '<div class="snow" aria-hidden="true"></div>' : ''}</div>${snow ? '<p class="snow-note">🌨️ Blizzard! Squint hard.</p>' : ''}
       ${waitLine()}</section>${TV ? track() : ''}`;
   },
 
   reveal() {
-    const p = me(), r = p?.result, q = S.q;
-    let head = 'Time’s up', sub = '';
-    if (r) {
+    const p = me(), r = p?.result, q = S.q, b = beat();
+    let head = 'Who picked what?', sub = 'Wait for it…';
+    if (b && !r) { head = 'Time’s up'; sub = ''; }
+    if (b && r) {
       head = r.right ? `Right! Forward ${spaces(r.moved)}` : r.moved < 0 ? `${r.answered ? 'Not quite' : 'Out of time'}. Back ${spaces(-r.moved)}` : `${r.answered ? 'Not quite' : 'Out of time'}. You stay put`;
-      sub = [r.boost && 'Rocket sleigh doubled it.', r.first && 'Fastest right answer: 1 extra space.', r.gift && `2 in a row! You got a gift: ${GIFTS[r.gift][1].toLowerCase()}.`].filter(Boolean).join(' ');
+      const extra = S.twist?.type === 'lightning' ? 3 : 1, double = S.twist?.type === 'double';
+      sub = [r.right && (r.boost && double ? 'Rocket sleigh and double distance tripled it.' : r.boost ? 'Rocket sleigh doubled it.' : double && 'Double distance!'), r.first && `Fastest right answer: ${extra} extra ${extra === 1 ? 'space' : 'spaces'}.`,
+        r.knocked && `The others knocked you back ${r.knocked} more.`, r.gift && `2 in a row! You earned a gift: ${GIFTS[r.gift][1].toLowerCase()}. Use it when you bet.`].filter(Boolean).join(' ');
     }
-    return `<section class="result ${r ? (r.right ? 'good' : 'bad') : ''}"><h1>${head}</h1>${sub ? `<p>${sub}</p>` : ''}</section>${track()}
-      <section class="stage"><h2>${esc(q.text)}</h2><div class="answers shown">${q.options.map((o, i) => [o, i]).sort((a, b) => (b[1] === q.correct) - (a[1] === q.correct)).map(([o, i]) => `<div class="${i === q.correct ? 'correct' : 'wrong'}"><span>${i === q.correct ? '<span class="sr">Correct answer: </span>' : ''}${esc(o)}</span><span class="pickers">${S.players.filter(x => x.answer === i).map(x => `<span title="${esc(x.name)}">${x.animal}<span class="sr"> ${esc(x.name)}</span></span>`).join('')}</span></div>${i === q.correct ? fact(q) : ''}`).join('')}</div></section>${readyBar()}`;
+    let n = 0;
+    const row = (o, i) => `<div class="${!b ? 'hidden-truth' : i === q.correct ? `correct${b === 1 ? ' pop' : ''}` : 'wrong'}"><span>${b && i === q.correct ? '<span class="sr">Correct answer: </span>' : ''}${esc(o)}</span><span class="pickers">${S.players.filter(x => x.answer === i).map(x => `<span title="${esc(x.name)}" style="--i:${n++}">${x.animal}<span class="sr"> ${esc(x.name)}</span></span>`).join('')}</span></div>`;
+    return `<section class="result ${!b ? 'hush' : r ? (r.right ? 'good' : 'bad') : ''}"><h1>${head}</h1>${sub ? `<p>${sub}</p>` : ''}</section>${b >= 2 ? track() : ''}
+      <section class="stage"><h2>${esc(q.text)}</h2><div class="answers shown">${q.options.map(row).join('')}</div>${b ? fact(q) : ''}</section>${readyBar()}`;
   },
 
   number() {
     const y = S.you, done = y && y.answer !== null, year = /^In what year/.test(S.q.text);
-    return `<section class="stage question"><p class="crumb">Closest guess wins 3 spaces</p><h1>${esc(S.q.text)}</h1>
+    return `${stretchBar()}<section class="stage question"><p class="crumb">Closest guess wins 3 spaces</p><h1>${esc(S.q.text)}</h1>
       ${!y ? '' : y.waiting ? '<p class="lead">You join in from the next round.</p>' : done ? `<p class="lead">Your guess: ${year ? y.answer : num(y.answer)}</p>` : `<form data-form="guess" class="guess"><label class="sr" for="guess">Your guess</label><input id="guess" inputmode="decimal" autocomplete="off" enterkeyhint="send" placeholder="Your guess" value="${esc(ui.guess || '')}">${S.q.unit ? `<span>${esc(S.q.unit)}</span>` : ''}<button class="primary">Lock it in</button></form><p class="hint">Guess exactly right for 2 extra spaces.</p>`}
       ${waitLine()}</section>${TV ? track() : ''}`;
   },
 
   numberReveal() {
     const q = S.q, year = /^In what year/.test(q.text), f = n => year ? String(n) : num(n), r = me()?.result;
-    const list = S.players.filter(p => p.answer !== null).sort((a, b) => Math.abs(a.answer - q.answer) - Math.abs(b.answer - q.answer));
-    return `<section class="result ${r?.moved ? 'good' : ''}"><h1>${f(q.answer)}${q.unit ? ' ' + esc(q.unit) : ''}</h1><p>${r ? (r.exact ? `Exactly right! Forward ${spaces(r.moved)}.` : r.moved ? `${r.place ? 'Second closest' : 'You were closest'}. Forward ${spaces(r.moved)}.` : 'Someone else was closer.') : ''}</p></section>${track()}
-      <section class="stage"><h2>${esc(q.text)}</h2>${fact(q)}<ol class="guesses">${list.map(p => `<li>${who(p)}<b>${f(p.answer)}</b><span>${p.result?.moved ? '+' + p.result.moved : ''}</span></li>`).join('') || '<li>Nobody guessed.</li>'}</ol></section>${readyBar()}`;
+    const b = beat(), off = p => Math.abs(p.answer - q.answer);
+    const list = S.players.filter(p => p.answer !== null).sort((x, y) => b ? off(x) - off(y) : x.answer - y.answer);
+    const truth = `${f(q.answer)}${q.unit ? ' ' + esc(q.unit) : ''}`;
+    const note = r ? (r.exact ? `Exactly right! Forward ${spaces(r.moved)}.` : r.moved ? `${r.place ? 'Second closest' : 'You were closest'}. Forward ${spaces(r.moved)}.` : 'Someone else was closer.') : '';
+    return `<section class="result ${!b ? 'hush' : r?.moved ? 'good' : ''}"><h1>${b ? truth : 'The answer is…'}</h1><p>${b ? note : 'Who got closest?'}</p></section>${b >= 2 ? track() : ''}
+      <section class="stage"><h2>${esc(q.text)}</h2>${b ? fact(q) : ''}<ol class="guesses">${list.map((p, i) => `<li style="--i:${i}">${who(p)}<b>${f(p.answer)}</b><span>${b && p.result?.moved ? '+' + p.result.moved : ''}</span></li>`).join('') || '<li>Nobody guessed.</li>'}</ol></section>${readyBar()}`;
   },
 
   vote() {
     const y = S.you, off = !y || y.waiting || y.answer !== null;
-    return `<section class="stage question"><p class="crumb">Match the group’s vote to move 2 spaces</p><h1>${esc(S.q.text)}</h1>
+    return `${stretchBar()}<section class="stage question"><p class="crumb">Match the group’s vote to move 2 spaces</p><h1>${esc(S.q.text)}</h1>
       <div class="ballot">${S.players.map(p => `<button data-vote="${p.id}" ${off ? 'disabled' : ''} class="${y?.answer === p.id ? 'chosen' : ''}" style="--yarn:${Knit.YARN[p.color]}"><span class="badge" aria-hidden="true">${p.animal}</span>${esc(p.id === y?.id ? 'You' : p.name)}</button>`).join('')}</div>${waitLine()}</section>${TV ? track() : ''}`;
   },
 
   voteReveal() {
-    const q = S.q, r = me()?.result, win = q.winners.map(id => id === S.you?.id ? 'You' : byId(id).name);
+    const q = S.q, b = beat(), r = me()?.result, win = q.winners.map(id => id === S.you?.id ? 'You' : byId(id).name);
     const sub = r ? [r.match ? `You matched the group. Forward ${spaces(r.moved)}.` : q.winners.length ? 'You saw it differently, so you stay put.' : 'Nobody moves.', r.gift && `You got a gift: ${GIFTS[r.gift][1].toLowerCase()}.`].filter(Boolean).join(' ') : '';
-    return `<section class="result ${r?.match ? 'good' : ''}"><h1>${win.length ? esc(names(win)) + '!' : 'No agreement at all'}</h1><p>${sub}</p></section>${track()}
+    if (!b) return `<section class="result hush"><h1>The group says…</h1><p>The votes are in.</p></section><section class="stage"><h2>${esc(q.text)}</h2></section>${readyBar()}`;
+    return `<section class="result ${r?.match ? 'good' : ''}"><h1>${win.length ? esc(names(win)) + '!' : 'No agreement at all'}</h1><p>${sub}</p></section>${b >= 2 ? track() : ''}
       <section class="stage"><h2>${esc(q.text)}</h2><ul class="guesses">${S.players.filter(p => q.tally[p.id]).sort((a, b) => q.tally[b.id] - q.tally[a.id]).map(p => `<li>${who(p)}<span class="pickers">${S.players.filter(x => x.answer === p.id).map(x => `<span title="${esc(x.name)}">${x.animal}<span class="sr"> ${esc(x.name)}</span></span>`).join('')}</span><b>${q.tally[p.id]}</b></li>`).join('') || '<li>Nobody voted.</li>'}</ul></section>${readyBar()}`;
   },
 
@@ -248,7 +284,7 @@ const screens = {
       <p class="lead">${w.id === S.you?.id ? 'Your sleigh made it first. Be unbearable about it.' : `${esc(w.name)} and the ${w.animal} made it first.`}</p>
       ${track(list)}
       <section class="panel"><h2>Awards</h2><ul class="awards">${list.map(p => { const a = S.awards[p.id] || {}; return `<li style="--yarn:${Knit.YARN[p.color]}"><span class="badge" aria-hidden="true">${p.animal}</span><span><b>${esc(a.title)}</b><br>${esc(p.name)}, ${esc(a.why)}</span></li>`; }).join('')}</ul></section>
-      ${S.you ? `<div class="dock">${isHost() ? '<button class="primary" data-act="again">Play again</button>' : `<p class="wait">${esc(byId(S.hostId).name)} can start another race</p>`}</div>` : ''}`;
+      ${S.you ? `<div class="dock">${reactBar()}${isHost() ? '<button class="primary" data-act="again">Play again</button>' : `<p class="wait">${esc(byId(S.hostId).name)} can start another race</p>`}</div>` : ''}`;
   },
 };
 const fact = q => `<p class="fact">${esc(q.fact)} ${/^https:\/\//.test(q.source || '') ? `<a href="${esc(q.source)}" target="_blank" rel="noopener">Source</a>` : ''}</p>`;
@@ -266,25 +302,28 @@ function menu() {
 // ---------- drawing ----------
 function render(force) {
   if (!S) {
-    Sound.sync(null, null); document.documentElement.classList.remove('attacked');
+    Sound.sync(null, null); document.documentElement.classList.remove('attacked', 'stretch');
     const key = 'home' + JSON.stringify(home);
     if (key === lastKey && !force) return;
     lastKey = key; phaseKey = '';
     app.className = 'is-home'; app.innerHTML = screens.home(); paintStatic();
     return;
   }
+  if (!inReveal()) ui.before = new Map(S.players.map(p => [p.id, p.pos])); // where the sleighs stood before the result
   const joined = !!S.you, name = !joined && !TV ? 'join' : S.phase;
   const pk = [S.phase, S.round, joined].join();
   const newPhase = pk !== phaseKey;
   if (newPhase) {
+    const fresh = !phaseKey;
     phaseKey = pk;
     Object.assign(ui, { bet: null, gift: null, target: null, guess: '', menu: false });
     if (attacksOnMe().some(landed)) navigator.vibrate?.([120, 60, 120, 60, 300]);
+    startBeats(fresh);
     playEffect();
   }
   // Rebuild only when this person's screen really changes, so typing and scrolling are never interrupted.
   const people = S.players.map(p => [p.id, p.online, p.name]);
-  const key = JSON.stringify([name, pk, S.paused, S.hostId, S.you, people, S.phase === 'lobby' && [S.settings, S.cats.length], S.room, S.open]);
+  const key = JSON.stringify([name, pk, S.paused, S.hostId, S.you, people, S.phase === 'lobby' && [S.settings, S.cats.length], S.room, S.open, S.twist, S.close, S.stretch]);
   if (key !== lastKey || force) {
     lastKey = key;
     const focus = document.activeElement?.id, sel = document.activeElement?.dataset || {}, y = scrollY;
@@ -299,6 +338,12 @@ function render(force) {
     if ($('.snowed') && !S.paused) ui.snowTimer = setTimeout(() => { $('.snowed')?.classList.remove('snowed'); $('.snow')?.remove(); $('.snow-note')?.remove(); }, leftNow() - S.total * (1 - BLIZZARD));
   }
   document.documentElement.classList.toggle('attacked', attacksOnMe().some(landed));
+  // The room turns to night for the final stretch, but not until the sleighs have finished moving.
+  if (beat() === 3) {
+    const was = ui.stretch; ui.stretch = S.stretch;
+    if (S.stretch && was === false) Sound.effect('stretch');
+  }
+  document.documentElement.classList.toggle('stretch', !!ui.stretch);
   playMusic();
   const w = $('[data-wait]');
   if (w) { const t = waiting(); if (w.textContent !== t) w.textContent = t; }
@@ -310,16 +355,36 @@ function render(force) {
 function playMusic() {
   Sound.setDefault(TV || isHost());
   const on = ['question', 'number'].includes(S.phase) && !S.paused && leftNow() > 300;
-  Sound.sync(S.phase + S.round, on ? (S.total - leftNow()) / 1000 : null, S.total / 1000);
+  Sound.sync(S.phase + S.round, on ? (S.total - leftNow()) / 1000 : null, S.total / 1000, S.stretch || S.twist?.type === 'lightning');
   const b = $('.sound');
   if (b) b.textContent = soundLabel();
 }
 function playEffect() {
   Sound.sync(null, null);
-  const r = me()?.result;
+  if (S.phase === 'twist') Sound.effect('surprise');
   if (S.phase === 'mischief') Sound.effect(attacksOnMe().some(landed) ? 'hit' : 'mischief');
-  if (S.phase === 'reveal') Sound.effect(!r ? 'gong' : r.right ? 'right' : 'wrong');
-  if (S.phase === 'numberReveal') Sound.effect(r?.moved ? 'right' : 'gong');
+  if (S.phase === 'final') Sound.effect('win');
+}
+
+const suspense = () => 1000 + (S.phase === 'reveal' ? 180 * S.players.filter(p => p.answer !== null).length : 600);
+function startBeats(fresh) {
+  clearTimeout(ui.beatTimer); cancelAnimationFrame(raf);
+  Object.assign(ui, { racing: false, callout: '', beat: 3 });
+  if (!inReveal() || fresh || calm) return;
+  ui.beat = 0; ui.starts = new Map(S.players.map(p => [p.id, ui.before?.get(p.id) ?? p.pos]));
+  ui.starts.forEach((pos, id) => shown.set(id, pos));
+  Sound.effect('drumroll', suspense() / 1000);
+  ui.beatTimer = setTimeout(() => {
+    setBeat(1);
+    const r = me()?.result;
+    Sound.effect(S.phase === 'reveal' && r ? (r.right ? 'right' : 'wrong') : r?.moved > 0 ? 'right' : 'gong');
+    ui.beatTimer = setTimeout(() => setBeat(2), 1200);
+  }, suspense());
+}
+function setBeat(n) {
+  if (!S || !inReveal()) return;
+  ui.beat = n; render(true);
+  if (n === 2) scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function paintStatic() {
@@ -339,26 +404,96 @@ function tickTimer() {
 
 // The race: each sleigh knits its lane forward, or unravels, stitch by stitch.
 let raf;
+function paintLanes() {
+  for (const p of S.players) {
+    const cv = $(`[data-lane="${p.id}"]`);
+    if (!cv) continue;
+    const at = shown.get(p.id), drawn = Math.min(S.finish, Math.round(at)), key = drawn + ':' + S.finish + ':' + cv.clientWidth;
+    if (cv.dataset.drawn !== key) { cv.dataset.drawn = key; Knit.lane(cv, { pos: drawn, finish: S.finish, color: p.color }); }
+    $(`[data-rider="${p.id}"]`).style.left = Math.min(1, at / S.finish) * 100 + '%';
+    $(`[data-pos="${p.id}"]`).textContent = Math.round(at);
+  }
+}
 function animateLanes() {
-  cancelAnimationFrame(raf);
+  S.players.forEach(p => { if (!shown.has(p.id)) shown.set(p.id, p.pos); });
+  if (beat() === 2) return race();
   if (!$('[data-lane]')) return; // keep old positions, so the move is seen when the track comes back
+  cancelAnimationFrame(raf);
   if (S.phase === 'pick' && S.round === 1) S.players.forEach(p => shown.set(p.id, 0));
-  const moves = S.players.map(p => ({ p, from: shown.has(p.id) ? shown.get(p.id) : p.pos, to: p.pos }));
+  const moves = S.players.map(p => ({ p, from: shown.get(p.id), to: p.pos }));
   const t0 = performance.now(), ms = calm ? 0 : 1100;
   const frame = t => {
     const k = ms ? Math.min(1, Math.max(0, (t - t0) / ms)) : 1, ease = 1 - (1 - k) ** 3;
-    for (const { p, from, to } of moves) {
-      const at = k === 1 ? to : from + (to - from) * ease, cv = $(`[data-lane="${p.id}"]`);
-      if (!cv) continue;
-      shown.set(p.id, at);
-      const drawn = Math.min(S.finish, Math.round(at));
-      if (cv.dataset.drawn !== drawn + ':' + S.finish + ':' + cv.clientWidth) { cv.dataset.drawn = drawn + ':' + S.finish + ':' + cv.clientWidth; Knit.lane(cv, { pos: drawn, finish: S.finish, color: p.color }); }
-      $(`[data-rider="${p.id}"]`).style.left = Math.min(1, at / S.finish) * 100 + '%';
-      $(`[data-pos="${p.id}"]`).textContent = Math.round(at);
-    }
+    moves.forEach(({ p, from, to }) => shown.set(p.id, k === 1 ? to : from + (to - from) * ease));
+    paintLanes();
     if (k < 1) raf = requestAnimationFrame(frame);
   };
   if (document.hidden) frame(t0 + ms + 1); else frame(t0);
+}
+
+function say(text) {
+  ui.callout = text;
+  const el = $('[data-callout]');
+  if (!el) return;
+  const fresh = el.cloneNode(); fresh.className = 'track-note callout pop'; fresh.textContent = text; el.replaceWith(fresh);
+}
+const leader = at => { const top = Math.max(...S.players.map(at)), l = S.players.filter(p => at(p) === top); return l.length === 1 ? l[0] : null; };
+// After a result, sleighs move one at a time, last place first, so every overtake gets its moment.
+function race() {
+  if (ui.racing) return paintLanes();
+  ui.racing = true;
+  const start = p => ui.starts.get(p.id) ?? p.pos;
+  const movers = S.players.filter(p => start(p) !== p.pos).sort((a, b) => a.pos - b.pos || start(a) - start(b));
+  const slot = Math.min(800, 3200 / movers.length), was = leader(start), now = leader(p => p.pos);
+  const phase = phaseKey;
+  const announce = p => {
+    const passed = S.players.filter(x => x !== p && start(p) < start(x) && p.pos > x.pos).map(x => x.name), by = p.pos - start(p);
+    if (p.pos >= S.finish) say(`${p.name} crosses the finish line!`);
+    else if (p === now && p !== was) say(`${p.name} takes the lead!`);
+    else if (passed.length) say(`${p.name} passes ${passed.length > 2 ? `${passed.length} sleighs` : names(passed)}!`);
+    else say(by > 0 ? `${p.name} moves up ${by}` : `${p.name} slips back ${-by}`);
+  };
+  const finish = skipped => {
+    S.players.forEach(p => shown.set(p.id, p.pos)); paintLanes();
+    document.querySelectorAll('.moving').forEach(x => x.classList.remove('moving'));
+    if (!movers.length) say('Nobody moved!');
+    else if (skipped) announce(movers.at(-1));
+    else if (now && now !== was && start(now) === now.pos) say(`${now.name} is in front now!`);
+    ui.beatTimer = setTimeout(() => { if (phaseKey === phase) setBeat(3); }, 350);
+  };
+  let i = -1, t0 = 0, told = true;
+  const frame = t => {
+    if (!ui.racing || phaseKey !== phase) return;
+    if (i < 0 || t - t0 >= slot) {
+      document.querySelectorAll('.moving').forEach(x => x.classList.remove('moving'));
+      i++; t0 = t; told = false;
+      if (i >= movers.length || document.hidden) return finish(i < movers.length);
+      Sound.effect(movers[i].pos > start(movers[i]) ? 'whoosh' : 'slip');
+    }
+    // A player can leave or be renamed mid-race, so look them up again each time.
+    const p = S.players.find(x => x.id === movers[i].id);
+    if (p) {
+      const k = Math.min(1, (t - t0) / (slot * 0.6)), from = start(p);
+      shown.set(p.id, k === 1 ? p.pos : from + (p.pos - from) * (1 - (1 - k) ** 3));
+      paintLanes();
+      $(`[data-lane="${p.id}"]`)?.closest('.lane').classList.add('moving');
+      if (k > 0.55 && !told) { told = true; announce(movers[i]); }
+    }
+    raf = requestAnimationFrame(frame);
+  };
+  paintLanes();
+  if (document.hidden) finish(true); else raf = requestAnimationFrame(frame);
+}
+
+// Reactions drift up everyone's screen, with the name of whoever sent them.
+function float({ from, i }) {
+  const box = $('#floats');
+  if (!S || !REACTIONS[i] || box.children.length > 40) return;
+  const el = document.createElement('div'), tag = document.createElement('span');
+  el.textContent = REACTIONS[i][0]; tag.textContent = from === S.you?.id ? 'You' : byId(from).name; el.append(tag);
+  el.style.left = 6 + Math.random() * 74 + '%'; el.style.setProperty('--sway', (Math.random() * 80 - 40).toFixed(0) + 'px');
+  box.append(el);
+  setTimeout(() => el.remove(), 2800);
 }
 addEventListener('resize', () => { paintStatic(); animateLanes(); });
 
@@ -374,6 +509,7 @@ app.addEventListener('click', async e => {
   if (d.length) return act('settings', { length: d.length });
   if (d.pick) return act('pick', { i: +d.pick });
   if (d.vote) return act('vote', { id: d.vote });
+  if (d.react) return act('react', { i: +d.react });
   if (d.answer) {
     app.querySelectorAll('[data-answer]').forEach(x => { x.disabled = true; });
     b.classList.add('chosen');
@@ -426,6 +562,7 @@ Sound.onChange(() => { if (S) playMusic(); });
 
 Net.start({
   onState(state) { S = state; if (S.left !== null) localDeadline = performance.now() + S.left; render(); },
+  onReact(r) { float(r); },
   onHome(info) { S = null; home = info; shown.clear(); render(); },
   onLink(problem) { const el = $('#lost'); el.textContent = problem || ''; el.hidden = !problem; },
 });

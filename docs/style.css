@@ -113,6 +113,7 @@ input.code { text-transform: uppercase; font-size: 34px; font-weight: 800; lette
 .gifts button:disabled { background: var(--red-deep); color: var(--snow); }
 .gifts b { font-size: 17px; }
 .icon { font-size: 28px; line-height: 1; }
+.targets small { color: var(--ink-soft); font-size: 15px; }
 .targets { display: flex; flex-wrap: wrap; gap: 8px; }
 .who { white-space: nowrap; }
 .events { display: grid; gap: 10px; }
@@ -121,8 +122,48 @@ input.code { text-transform: uppercase; font-size: 34px; font-weight: 800; lette
 .events .icon { font-size: 34px; }
 .events .yours { background: var(--gold); color: var(--ink); }
 
+/* results play out in beats */
+.result { min-height: 82px; }
+.result.hush { background: var(--ink); }
+.hush h1 { animation: throb .5s ease-in-out infinite alternate; }
+.hidden-truth .pickers > span { animation: pop-in .35s calc(var(--i) * .18s + .3s) cubic-bezier(.2, 1.6, .4, 1) backwards; }
+.shown > .wrong { opacity: .62; }
+.shown > .correct.pop { animation: pop-in .4s cubic-bezier(.2, 1.6, .4, 1); }
+.lane { border-radius: 8px; }
+.moving { background: var(--gold); box-shadow: 0 0 0 4px var(--gold); font-weight: 800; }
+.moving .rider { font-size: 27px; z-index: 1; }
+.callout { font-size: 21px; font-weight: 800; line-height: 1.25; text-align: center; color: var(--red); padding: 4px 0; }
+.callout.pop { animation: pop-in .3s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes throb { from { transform: scale(1); } to { transform: scale(1.04); } }
+
+/* reactions */
+.reacts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.reacts button { background: var(--red-deep); font-size: 26px; line-height: 1; min-height: 48px; padding: 6px; }
+.reacts button:active { transform: scale(1.2); }
+#floats { position: fixed; inset: 0; z-index: 9; overflow: hidden; pointer-events: none; }
+#floats div { position: absolute; bottom: 130px; font-size: 54px; line-height: 1; display: grid; justify-items: center; animation: drift 2.7s ease-out forwards; }
+#floats span { font-size: 14px; font-weight: 700; line-height: 1; padding: 4px 8px; border-radius: 8px; background: var(--ink); color: var(--snow); }
+@keyframes drift { from { transform: scale(.3); } 12% { transform: translateY(-40px) scale(1.15); } 75% { opacity: 1; } to { transform: translate(var(--sway), -65vh) scale(1); opacity: 0; } }
+
+/* surprise rounds and the final stretch */
+.surprise { background: var(--ink); color: var(--snow); border-radius: 24px; padding: 22px 18px 24px; text-align: center; display: grid; gap: 6px; animation: shake .5s .4s linear backwards; }
+.surprise h1 { font-size: 40px; color: var(--gold); }
+.surprise p { font-size: 20px; font-weight: 700; }
+.surprise-icon { font-size: 116px; line-height: 1.15; animation: slam .42s cubic-bezier(.5, 0, .9, .6) backwards; }
+.twist-bar { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 14px; background: var(--ink); line-height: 1.3; }
+.twist-bar b { color: var(--gold); }
+.twist-bar > span:first-child { font-size: 28px; line-height: 1; }
+.stretch-bar { padding: 10px 14px; border-radius: 14px; background: var(--snow); color: var(--ink); font-size: 19px; line-height: 1.3; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips span { padding: 5px 10px; border-radius: 8px; background: var(--ink); font-size: 16px; font-weight: 700; }
+html.stretch { --red: #43125e; --red-deep: #2f0a44; }
+html { transition: background-color .6s; }
+body { transition: background-color .6s; }
+.stretch .level.hard { box-shadow: 0 0 0 2px var(--snow); }
+.sabotage-head h1 { font-size: 44px; animation: shake .5s linear; }
+
 /* you've been hit: the whole screen changes */
-html.attacked { --red: #1c2f8f; --red-deep: #13226b; }
+html.attacked, html.attacked.stretch { --red: #1c2f8f; --red-deep: #13226b; }
 .attacks { display: grid; gap: 12px; }
 .attack { background: var(--snow); color: var(--ink); border-radius: 24px; padding: 16px 18px 20px; text-align: center; animation: shake .5s calc(var(--i) * .7s + .4s) linear backwards; }
 .attack h1 { font-size: 34px; }
@@ -197,4 +238,4 @@ html.attacked { --red: #1c2f8f; --red-deep: #13226b; }
 .tv .wait, .tv .crumb, .tv .track-note, .tv .level { font-size: 20px; }
 .tv .answers button:disabled { opacity: 1; font-size: 26px; min-height: 80px; }
 
-@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } .attack, .attack-icon, .events li, .struck .lane-run, .rider i, .snow::before, .snow::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } .attack, .attack-icon, .events li, .struck .lane-run, .rider i, .snow::before, .snow::after, .hush h1, .hidden-truth .pickers > span, .shown > .correct.pop, .callout.pop, .surprise, .surprise-icon, .sabotage-head h1 { animation: none; } #floats div { animation: fade 2.7s forwards; bottom: auto; top: 40%; } @keyframes fade { to { opacity: 0; } } }
