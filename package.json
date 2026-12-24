@@ -1,0 +1,8 @@
+{
+  "name": "slay-ride",
+  "version": "1.0.0",
+  "description": "A holiday trivia race for 2 to 7 players, each on their own phone",
+  "private": true,
+  "scripts": { "start": "node server.js", "test": "node --test", "questions": "node questions.js" },
+  "engines": { "node": ">=20" }
+}

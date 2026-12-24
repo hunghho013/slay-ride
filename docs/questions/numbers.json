@@ -1,0 +1,22 @@
+{
+  "name": "Closest guess",
+  "type": "number",
+  "questions": [
+    {"question":"How many gifts in total are given in “The Twelve Days of Christmas”?","answer":364,"unit":"gifts","fact":"That counts every repeat, so one short of a gift a day for a year.","source":"https://en.wikipedia.org/wiki/The_Twelve_Days_of_Christmas_(song)"},
+    {"question":"How many bones does an adult human usually have?","answer":206,"unit":"bones","fact":"Babies have around 270, and many fuse together.","source":"https://en.wikipedia.org/wiki/Human_skeleton"},
+    {"question":"In what year was the first commercial Christmas card made?","answer":1843,"unit":"","fact":"Henry Cole commissioned it in London.","source":"https://en.wikipedia.org/wiki/Christmas_card"},
+    {"question":"In what year did Home Alone come out in cinemas?","answer":1990,"unit":"","fact":"It was the highest-grossing live-action comedy for two decades.","source":"https://en.wikipedia.org/wiki/Home_Alone"},
+    {"question":"How many meters tall is the Eiffel Tower, antennas included?","answer":330,"unit":"meters","fact":"That is about 1,083 feet, or an 81-storey building.","source":"https://en.wikipedia.org/wiki/Eiffel_Tower"},
+    {"question":"How many countries are members of the United Nations?","answer":193,"unit":"countries","fact":"South Sudan was the most recent to join, in 2011.","source":"https://news.un.org/en/node/381552"},
+    {"question":"In shillings, how big was the 1659 fine for celebrating Christmas in the Massachusetts Bay Colony?","answer":5,"unit":"shillings","fact":"The Puritan ban lasted until 1681.","source":"https://www.history.com/articles/when-massachusetts-banned-christmas"},
+    {"question":"In what year was the first text message sent? It said “Merry Christmas”.","answer":1992,"unit":"","fact":"Neil Papworth sent it from a computer to a phone in the UK.","source":"https://en.wikipedia.org/wiki/SMS"},
+    {"question":"How many episodes of Friends were made?","answer":236,"unit":"episodes","fact":"It ran for ten seasons, from 1994 to 2004.","source":"https://en.wikipedia.org/wiki/Friends"},
+    {"question":"How many bones does a giraffe have in its neck?","answer":7,"unit":"bones","fact":"The same number as you, just much longer.","source":"https://en.wikipedia.org/wiki/Giraffe"},
+    {"question":"How many feet tall was the Rockefeller Center's tallest Christmas tree, in 1999?","answer":100,"unit":"feet","fact":"It came from Killingworth, Connecticut.","source":"https://en.wikipedia.org/wiki/Rockefeller_Center_Christmas_Tree"},
+    {"question":"How many meters high is Mount Everest?","answer":8849,"unit":"meters","fact":"China and Nepal agreed on the figure in 2020.","source":"https://en.wikipedia.org/wiki/Mount_Everest"},
+    {"question":"How many keys are on a standard piano?","answer":88,"unit":"keys","fact":"52 are white and 36 are black.","source":"https://en.wikipedia.org/wiki/Piano"},
+    {"question":"What is the average distance to the Moon, in kilometers?","answer":384400,"unit":"km","fact":"You could fit about 30 Earths side by side in the gap.","source":"https://en.wikipedia.org/wiki/Lunar_distance"},
+    {"question":"In what year did the Berlin Wall fall?","answer":1989,"unit":"","fact":"It had stood since 1961.","source":"https://en.wikipedia.org/wiki/Berlin_Wall"},
+    {"question":"How many minutes long is the 1997 film Titanic?","answer":195,"unit":"minutes","fact":"It won 11 Academy Awards.","source":"https://bbfc.co.uk/release/titanic-q29sbgvjdglvbjpwwc0zmdu3oty"}
+  ]
+}

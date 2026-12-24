@@ -1,0 +1,217 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert');
+const { Game } = require('../docs/game');
+const { loadCategories, indexed, files } = require('../questions');
+
+// A pretend clock, so a 30 minute game plays in milliseconds.
+function fakeClock() {
+  let t = 0, id = 0; const jobs = new Map();
+  return {
+    now: () => t, setTimeout: (fn, ms) => { jobs.set(++id, { at: t + ms, fn }); return id; }, clearTimeout: i => jobs.delete(i),
+    step() { const [k, j] = [...jobs].sort((a, b) => a[1].at - b[1].at)[0] || []; if (!j) return false; jobs.delete(k); t = j.at; j.fn(); return true; },
+  };
+}
+const make = (n, opts = {}) => {
+  const clock = fakeClock();
+  const g = new Game({ load: () => loadCategories(() => {}), clock, ...opts });
+  for (let i = 0; i < n; i++) g.join('P' + i);
+  return { g, clock };
+};
+const until = (g, clock, phase) => { for (let i = 0; i < 500 && g.phase !== phase; i++) clock.step(); assert.equal(g.phase, phase); };
+const toQuestion = (g, bets) => {
+  g.choose(0);
+  g.players.forEach((p, i) => assert.equal(g.act(p, { type: 'bet', bet: 'trot', ...bets[i] }), undefined));
+};
+const wrong = g => (g.q.correct + 1) % 4;
+
+// Plays like people do: thinks for a while, is right about 60% of the time.
+function playThrough(n, length) {
+  const { g, clock } = make(n);
+  g.settings.length = length; g.start();
+  const rand = (a, b) => a + Math.random() * (b - a);
+  let key = '', rounds = 0;
+  const watch = () => {
+    const k = g.phase + g.round; if (k === key) return; key = k; rounds = Math.max(rounds, g.round);
+    const phase = g.phase, round = g.round;
+    for (const p of g.players) {
+      const go = (ms, fn) => clock.setTimeout(() => { if (g.phase === phase && g.round === round) fn(); }, ms);
+      if (phase === 'pick' && p.id === g.pickerId) go(rand(4, 12) * 1e3, () => g.act(p, { type: 'pick', i: 0 }));
+      if (phase === 'bet') go(rand(6, 20) * 1e3, () => { const gift = p.gifts.find(x => x !== 'cocoa'), t = g.players.filter(x => x !== p); g.act(p, { type: 'bet', bet: ['trot', 'gallop', 'fly'][Math.random() * 3 | 0], ...(gift && Math.random() < .6 && { gift, target: t[Math.random() * t.length | 0].id }) }); });
+      if (phase === 'question') go(rand(5, 17) * 1e3, () => g.act(p, { type: 'answer', i: Math.random() < .6 ? g.q.correct : wrong(g) }));
+      if (phase === 'number') go(rand(10, 25) * 1e3, () => g.act(p, { type: 'guess', n: Math.round(g.q.answer * rand(.5, 1.5)) }));
+      if (phase === 'vote') go(rand(5, 18) * 1e3, () => g.act(p, { type: 'vote', id: g.players[Math.random() * n | 0].id }));
+      if (/eveal/.test(phase)) go(rand(7, 18) * 1e3, () => g.act(p, { type: 'ready' }));
+    }
+  };
+  for (let i = 0; i < 20000 && g.phase !== 'final'; i++) {
+    watch(); clock.step();
+    for (const p of g.players) { assert.ok(p.pos >= 0); assert.ok(p.gifts.length <= 4, 'too many gifts'); }
+  }
+  assert.equal(g.phase, 'final');
+  return { g, min: clock.now() / 60000, rounds };
+}
+
+for (const n of [2, 3, 4, 5, 6, 7]) test(`a full game with ${n} players ends with one winner and an award each`, () => {
+  const { g } = playThrough(n, 'standard');
+  assert.equal(g.order.length, n);
+  assert.ok(g.byId(g.order[0]).pos >= g.finish);
+  assert.equal(Object.keys(g.awards).length, n);
+});
+
+test('game lengths are close to what the lobby promises', t => {
+  for (const [len, want] of [['short', 15], ['standard', 30], ['long', 45]]) for (const n of [2, 4, 7]) {
+    const runs = Array.from({ length: 60 }, () => playThrough(n, len));
+    const avg = k => runs.reduce((s, r) => s + r[k], 0) / runs.length;
+    t.diagnostic(`${len} (${want} min), ${n} players: ${avg('min').toFixed(0)} min, ${avg('rounds').toFixed(0)} rounds`);
+    assert.ok(Math.abs(avg('min') - want) < want * 0.35, `${len} with ${n} took ${avg('min').toFixed(1)} min`);
+  }
+});
+
+test('needs 2 players to start and allows at most 7', () => {
+  const { g } = make(1);
+  assert.match(g.act(g.players[0], { type: 'start' }), /at least 2/);
+  for (let i = 1; i < 7; i++) assert.ok(g.join('Q' + i).token);
+  assert.match(g.join('Eighth').error, /7/);
+  assert.equal(new Set(g.players.map(p => p.animal)).size, 7);
+});
+
+test('bets move sleighs by the right amount, with a bonus for the fastest', () => {
+  const { g } = make(3); g.start(); g.players.forEach(p => { p.pos = 10; p.gifts = []; });
+  toQuestion(g, [{ bet: 'fly' }, { bet: 'gallop' }, { bet: 'fly' }]);
+  const [a, b, c] = g.players;
+  g.act(a, { type: 'answer', i: g.q.correct }); g.act(b, { type: 'answer', i: g.q.correct }); g.act(c, { type: 'answer', i: wrong(g) });
+  assert.deepEqual([a.pos, b.pos, c.pos], [16, 13, 6]);
+});
+
+test('gifts: snowball, freeze, cocoa, swipe, rocket', () => {
+  const { g } = make(5); g.start(); g.players.forEach(p => { p.pos = 10; p.gifts = []; });
+  const [a, b, c, d, e] = g.players;
+  a.gifts = ['snowball']; b.gifts = ['freeze']; c.gifts = ['swipe']; d.gifts = ['snowball']; e.gifts = ['boost', 'cocoa'];
+  toQuestion(g, [{ gift: 'snowball', target: b.id }, { gift: 'freeze', target: c.id }, { gift: 'swipe', target: a.id, bet: 'fly' }, { gift: 'snowball', target: e.id }, { gift: 'boost', bet: 'fly' }]);
+  assert.equal(b.pos, 7);
+  assert.equal(c.bet, 'trot');
+  assert.deepEqual([a.pos, c.pos], [8, 12]);
+  assert.equal(e.pos, 10); assert.deepEqual(e.gifts, []);
+  until(g, { step: () => g.next() }, 'question');
+  g.players.forEach(p => g.act(p, { type: 'answer', i: p === e ? g.q.correct : wrong(g) }));
+  assert.equal(e.pos, 20);
+});
+
+test('nobody is hit more than twice in a round, and extra attackers keep their gift', () => {
+  const { g } = make(7); g.start(); const [t, ...rest] = g.players;
+  t.pos = 20; t.gifts = []; rest.forEach(p => { p.gifts = ['snowball']; });
+  toQuestion(g, [{}, ...rest.map(() => ({ gift: 'snowball', target: t.id }))]);
+  assert.equal(t.pos, 14);
+  assert.equal(rest.filter(p => p.gifts.length).length, 4);
+});
+
+test('phones never receive the answer, or other people’s choices, before the reveal', () => {
+  const { g } = make(3); g.start(); const [a, b] = g.players;
+  const seen = () => JSON.stringify(g.view(b));
+  g.choose(0);
+  assert.ok(!seen().includes(JSON.stringify(g.q.question)), 'question shown during betting');
+  g.act(a, { type: 'bet', bet: 'fly' });
+  assert.ok(!seen().includes('"fly"'));
+  g.players.forEach(p => { p.gift = null; g.act(p, { type: 'bet', bet: 'trot' }); });
+  g.act(a, { type: 'answer', i: 2 });
+  const v = g.view(b);
+  assert.equal(v.q.correct, undefined); assert.equal(v.q.answer, undefined); assert.equal(v.q.fact, undefined);
+  assert.equal(v.players[0].answer, undefined);
+  assert.ok(!seen().includes(a.token));
+});
+
+test('closest guess and group vote score properly', () => {
+  const { g } = make(4); g.start(); g.players.forEach(p => { p.pos = 0; p.gifts = []; });
+  g.q = { question: 'x', answer: 100 }; g.enter('number');
+  [100, 90, 90, 5].forEach((n, i) => g.act(g.players[i], { type: 'guess', n }));
+  assert.deepEqual(g.players.map(p => p.pos), [5, 1, 1, 0]);
+  g.players.forEach(p => g.clearRound(p)); g.q = { question: 'y' }; g.enter('vote'); const [a, b, c, d] = g.players;
+  g.act(a, { type: 'vote', id: d.id }); g.act(b, { type: 'vote', id: d.id }); g.act(c, { type: 'vote', id: a.id }); g.act(d, { type: 'vote', id: b.id });
+  assert.deepEqual(g.players.map(p => p.pos), [7, 3, 1, 0]);
+  assert.equal(d.gifts.length, 1);
+});
+
+test('locked phones do not hold up the game, and the host role moves on', () => {
+  const { g } = make(3); g.start(); const [a, b, c] = g.players;
+  g.choose(0);
+  g.act(b, { type: 'bet', bet: 'trot' }); g.act(c, { type: 'bet', bet: 'trot' });
+  assert.equal(g.phase, 'bet');
+  g.setOnline(a, false);
+  assert.notEqual(g.phase, 'bet');
+  assert.equal(g.hostId, b.id);
+  g.setOnline(b, false); g.setOnline(c, false);
+  assert.equal(g.paused, true);
+  g.setOnline(b, true);
+  assert.equal(g.paused, false);
+  g.setOnline(a, true);
+  assert.equal(g.hostId, a.id, 'the original host gets the controls back');
+});
+
+test('late arrivals start level with last place and wait for the next round', () => {
+  const { g } = make(2); g.start(); g.players[0].pos = 9; g.players[1].pos = 5;
+  g.join('Late'); const l = g.players[2];
+  assert.equal(l.pos, 5);
+  g.choose(0);
+  assert.match(g.act(l, { type: 'bet', bet: 'fly' }), /next round/);
+});
+
+test('pausing keeps the time left, and bad input is refused', () => {
+  const { g } = make(2); g.start(); const [a] = g.players; g.choose(0);
+  for (const m of [{ type: 'bet', bet: '__proto__' }, { type: 'bet', bet: 'fly', gift: 'constructor' }, { type: 'nope' }, { type: 'answer', i: 1 }]) assert.equal(typeof g.act(a, m), 'string');
+  g.act(a, { type: 'pause' }); assert.equal(g.paused, true);
+  assert.match(g.act(g.players[1], { type: 'bet', bet: 'fly' }), /paused/);
+  g.act(a, { type: 'resume' }); assert.equal(g.paused, false);
+});
+
+test('questions do not repeat until a category runs out', () => {
+  const used = new Set(), { g } = make(2, { used }); const cat = g.cats.find(c => c.id === 'christmas');
+  const asked = cat.questions.map(() => g.draw(cat).question);
+  assert.equal(new Set(asked).size, cat.questions.length);
+});
+
+test('robots play a whole game against one person, without breaking any rules', () => {
+  const { g, clock } = make(1); const [me] = g.players;
+  for (let i = 0; i < 6; i++) assert.equal(g.act(me, { type: 'robot' }), undefined);
+  assert.match(g.act(me, { type: 'robot' }), /taken/);
+  assert.equal(new Set(g.players.map(p => p.name)).size, 7);
+  const real = g.act.bind(g), refused = [];
+  g.act = (p, m) => { const e = real(p, m); if (e && p.bot) refused.push(m.type + ': ' + e); return e; };
+  g.settings.length = 'short'; real(me, { type: 'start' });
+  for (let i = 0; i < 20000 && g.phase !== 'final'; i++) clock.step();
+  assert.equal(g.phase, 'final');
+  assert.deepEqual(refused, []);
+  assert.ok(g.players.some(p => p.bot && p.right > 0));
+});
+
+test('robots never become host, wait while paused, and stop when people leave', () => {
+  const { g, clock } = make(1); const [me] = g.players; g.act(me, { type: 'robot' }); g.act(me, { type: 'start' });
+  g.setOnline(me, false);
+  assert.equal(g.hostId, me.id); assert.equal(g.paused, true);
+  for (let i = 0; i < 20; i++) clock.step();
+  assert.equal(g.paused, true);
+  g.setOnline(me, true); assert.equal(g.paused, false);
+  g.act(me, { type: 'leave' });
+  assert.equal(g.players.length, 0); assert.equal(g.phase, 'lobby');
+});
+
+test('a reloaded room carries on where it was', () => {
+  for (const stop of ['lobby', 'pick', 'bet', 'question', 'reveal', 'number', 'vote']) {
+    const a = make(3); if (stop !== 'lobby') { a.g.start(); until(a.g, a.clock, stop); }
+    a.g.players.forEach(p => { p.pos = 7; });
+    const saved = JSON.parse(JSON.stringify(a.g.save())), b = make(0);
+    b.g.restore(saved);
+    assert.equal(b.g.phase, stop); assert.equal(b.g.paused, false);
+    assert.deepEqual(b.g.players.map(p => [p.token, p.pos]), a.g.players.map(p => [p.token, 7]));
+    if (stop !== 'lobby') { const r = b.g.round; for (let i = 0; i < 30; i++) b.clock.step(); assert.ok(b.g.round > r); }
+  }
+});
+
+test('the web version knows about every question file', () => assert.deepEqual(indexed(), files(), 'Run: npm run questions'));
+
+test('every question is complete and has a source', () => {
+  const problems = []; const cats = loadCategories(m => problems.push(m));
+  assert.deepEqual(problems, []);
+  for (const c of cats) if (c.type !== 'vote') for (const q of c.questions) { assert.match(q.source, /^https:\/\//, q.question); assert.ok(q.fact, q.question); }
+  const all = cats.flatMap(c => c.questions.map(q => q.question));
+  assert.equal(new Set(all).size, all.length);
+});

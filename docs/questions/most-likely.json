@@ -1,0 +1,30 @@
+{
+  "name": "Most likely to",
+  "type": "vote",
+  "questions": [
+    {"question":"Who is most likely to burn Christmas dinner?"},
+    {"question":"Who is most likely to open a present early and tape it back up?"},
+    {"question":"Who is most likely to fall asleep before midnight on New Year's Eve?"},
+    {"question":"Who is most likely to cry during a holiday movie?"},
+    {"question":"Who is most likely to forget to buy a gift until December 24?"},
+    {"question":"Who is most likely to regift something back to the person who gave it?"},
+    {"question":"Who is most likely to eat the cookies left out for Santa?"},
+    {"question":"Who is most likely to start singing carols without being asked?"},
+    {"question":"Who is most likely to win a snowball fight?"},
+    {"question":"Who is most likely to get stuck in a chimney?"},
+    {"question":"Who is most likely to wear an ugly sweater to a job interview?"},
+    {"question":"Who is most likely to talk their way off the naughty list?"},
+    {"question":"Who is most likely to adopt a reindeer?"},
+    {"question":"Who is most likely to get lost on the way to the North Pole?"},
+    {"question":"Who is most likely to start a family group chat argument over a board game?"},
+    {"question":"Who is most likely to show up two hours late with a great excuse?"},
+    {"question":"Who is most likely to take 200 photos and post none?"},
+    {"question":"Who is most likely to be secretly an elf?"},
+    {"question":"Who is most likely to hide the last slice of dessert?"},
+    {"question":"Who is most likely to start a snowball fight indoors?"},
+    {"question":"Who is most likely to run a gift exchange with a spreadsheet?"},
+    {"question":"Who is most likely to still have decorations up in March?"},
+    {"question":"Who is most likely to laugh at their own joke before finishing it?"},
+    {"question":"Who is most likely to give the best hug?"}
+  ]
+}
