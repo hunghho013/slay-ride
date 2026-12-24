@@ -38,7 +38,7 @@ function playThrough(n, length) {
     const phase = g.phase, round = g.round;
     for (const p of g.players) {
       const go = (ms, fn) => clock.setTimeout(() => { if (g.phase === phase && g.round === round) fn(); }, ms);
-      if (phase === 'pick' && p.id === g.pickerId) go(rand(4, 12) * 1e3, () => g.act(p, { type: 'pick', i: 0 }));
+      if (phase === 'pick' && p.id === g.pickerId) go(rand(4, 12) * 1e3, () => g.act(p, { type: 'pick', i: rand(0, g.offers.length - 1) | 0 }));
       if (phase === 'bet') go(rand(6, 20) * 1e3, () => { const gift = p.gifts.find(x => x !== 'cocoa'), t = g.players.filter(x => x !== p); g.act(p, { type: 'bet', bet: ['trot', 'gallop', 'fly'][Math.random() * 3 | 0], ...(gift && Math.random() < .6 && { gift, target: t[Math.random() * t.length | 0].id }) }); });
       if (phase === 'question') go(rand(5, 17) * 1e3, () => g.act(p, { type: 'answer', i: Math.random() < .6 ? g.q.correct : wrong(g) }));
       if (phase === 'number') go(rand(10, 25) * 1e3, () => g.act(p, { type: 'guess', n: Math.round(g.q.answer * rand(.5, 1.5)) }));
@@ -188,6 +188,17 @@ test('a game saved before random pickers existed still carries on', () => {
     const r = b.g.round; for (let i = 0; i < 40; i++) b.clock.step();
     assert.ok(b.g.round > r);
   }
+});
+
+test('the picker can choose any category at any difficulty', () => {
+  const { g } = make(3); g.start();
+  const cats = g.pool('quiz');
+  assert.equal(g.offers.length, cats.length * 3);
+  const picker = g.byId(g.pickerId), other = g.players.find(p => p !== picker);
+  const i = g.offers.length - 1, want = g.offers[i];
+  assert.ok(g.act(other, { type: 'pick', i }), 'only the picker may choose');
+  g.act(picker, { type: 'pick', i });
+  assert.equal(g.q.category, want.cat.name); assert.equal(g.q.level, want.level);
 });
 
 test('late arrivals start level with last place and wait for the next round', () => {

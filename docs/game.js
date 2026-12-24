@@ -6,8 +6,8 @@ const LEVELS = ['easy', 'medium', 'hard'];
 
 const MIN_PLAYERS = 2, MAX_PLAYERS = 7, MAX_GIFTS = 3, MAX_HITS_PER_ROUND = 2;
 const ANIMALS = ['🦌', '🐧', '🐻', '🦙', '🐐', '🐈', '🦆'];
-const LENGTHS = { short: 30, standard: 60, long: 90 };
-const SECONDS = { pick: 15, bet: 25, question: 20, number: 30, vote: 25 };
+const LENGTHS = { short: 25, standard: 50, long: 75 };
+const SECONDS = { pick: 20, bet: 25, question: 20, number: 30, vote: 25 };
 const NO_RUSH = ['mischief', 'reveal', 'numberReveal', 'voteReveal']; // no clock: these wait until everyone taps ready
 const BETS = { trot: { win: 2, lose: 0 }, gallop: { win: 3, lose: 1 }, fly: { win: 5, lose: 4 } };
 const GIFTS = {
@@ -268,19 +268,10 @@ class Game {
     return p;
   }
 
-  // Three choices: different categories where possible, and never the same category and level twice.
+  // Every category and difficulty that has questions. The picker chooses freely.
   makeOffers() {
-    const cats = shuffle(this.pool('quiz')), offers = [], levels = shuffle(LEVELS);
-    const options = cats.map(cat => shuffle(levels.filter(l => cat.questions.some(q => q.level === l))));
-    for (let turn = 0; offers.length < 3 && turn < 3; turn++)
-      cats.forEach((cat, i) => {
-        const free = options[i].filter(l => !offers.some(o => o.cat === cat && o.level === l));
-        const level = free.find(l => !offers.some(o => o.level === l)) || free[0];
-        if (level && offers.length < 3) offers.push({ cat, level });
-      });
-    return offers;
+    return this.pool('quiz').flatMap(cat => LEVELS.filter(level => cat.questions.some(q => q.level === level)).map(level => ({ cat, level })));
   }
-
   choose(i) {
     const { cat, level } = this.offers[i];
     const q = this.draw(cat, level);

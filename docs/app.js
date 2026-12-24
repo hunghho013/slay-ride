@@ -136,8 +136,8 @@ const screens = {
         <li style="--yarn:${Knit.YARN[p.color]}"><span class="badge" aria-hidden="true">${p.animal}</span><span>${esc(p.name)}${seatedNote(p)}</span>
         ${host && p.id !== S.you.id ? `<button class="quiet" data-act="kick" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button>` : ''}</li>`).join('')}</ul>
         ${host && n < 7 ? '<button class="soft" data-act="robot">Add a robot</button>' : ''}</section></div>
-      ${host ? `<section class="panel"><h2>Game length</h2><div class="choices" role="group" aria-label="Game length">${[['short', 'Short', '15 min'], ['standard', 'Standard', '30 min'], ['long', 'Long', '45 min']].map(([k, a, b]) => `
-        <button data-length="${k}" aria-pressed="${S.settings.length === k}"><b>${a}</b><span>about ${b}</span></button>`).join('')}</div>
+      ${host ? `<section class="panel"><h2>Game length</h2><div class="choices" role="group" aria-label="Game length">${[['short', '15 min', 'First to 25'], ['standard', '30 min', 'First to 50'], ['long', '45 min', 'First to 75']].map(([k, a, b]) => `
+        <button data-length="${k}" aria-pressed="${S.settings.length === k}"><b>${a}</b><span>${b}</span></button>`).join('')}</div>
         <h2>Rounds to include</h2><div class="toggles">${S.cats.map(c => `<label><input type="checkbox" data-cat="${esc(c.id)}" ${S.settings.off.includes(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${c.count}</small></label>`).join('')}</div></section>` : ''}
       ${host && offRoom() ? '<p class="hint">Your phone runs this game, so keep this page open and your screen on until the race is over.</p>' : ''}
       ${rules()}
@@ -145,11 +145,11 @@ const screens = {
   },
 
   pick() {
-    const mine = S.you?.id === S.pickerId, p = byId(S.pickerId);
-    return `${track()}<section class="stage"><h1>${mine ? 'Your turn! Pick the question' : `${esc(p.name)} picks the question`}</h1>
-      <div class="offers">${S.offers.map((o, i) => mine
-        ? `<button class="offer" data-pick="${i}"><b>${esc(o.category)}</b>${levelTag(o.level)}</button>`
-        : `<div class="offer"><b>${esc(o.category)}</b>${levelTag(o.level)}</div>`).join('')}</div></section>`;
+    const mine = S.you?.id === S.pickerId, p = byId(S.pickerId), rows = new Map();
+    S.offers.forEach((o, i) => rows.set(o.category, [...(rows.get(o.category) || []), { ...o, i }]));
+    return `${mine ? '' : track()}<section class="stage"><h1>${mine ? 'Your turn! Pick a category and difficulty' : `${esc(p.name)} is picking the question`}</h1>
+      <div class="offers">${[...rows].map(([name, levels]) => `<div class="offer" role="group" aria-label="${esc(name)}"><b>${esc(name)}</b>${mine
+        ? `<span class="levels">${levels.map(o => `<button class="level ${o.level}" data-pick="${o.i}">${o.level[0].toUpperCase() + o.level.slice(1)}</button>`).join('')}</span>` : ''}</div>`).join('')}</div></section>${mine ? track() : ''}`;
   },
 
   bet() {
