@@ -17,6 +17,16 @@
     {"question":"How many keys are on a standard piano?","answer":88,"unit":"keys","fact":"52 are white and 36 are black.","source":"https://en.wikipedia.org/wiki/Piano"},
     {"question":"What is the average distance to the Moon, in kilometers?","answer":384400,"unit":"km","fact":"You could fit about 30 Earths side by side in the gap.","source":"https://en.wikipedia.org/wiki/Lunar_distance"},
     {"question":"In what year did the Berlin Wall fall?","answer":1989,"unit":"","fact":"It had stood since 1961.","source":"https://en.wikipedia.org/wiki/Berlin_Wall"},
-    {"question":"How many minutes long is the 1997 film Titanic?","answer":195,"unit":"minutes","fact":"It won 11 Academy Awards.","source":"https://bbfc.co.uk/release/titanic-q29sbgvjdglvbjpwwc0zmdu3oty"}
+    {"question":"How many minutes long is the 1997 film Titanic?","answer":195,"unit":"minutes","fact":"It won 11 Academy Awards.","source":"https://bbfc.co.uk/release/titanic-q29sbgvjdglvbjpwwc0zmdu3oty"},
+    {"question":"How many squares are on a chessboard?","answer":64,"fact":"It is 8 rows of 8.","source":"https://en.wikipedia.org/wiki/Chessboard"},
+    {"question":"In what year did the first iPhone go on sale?","answer":2007,"fact":"It had no app store until the year after.","source":"https://en.wikipedia.org/wiki/IPhone_(1st_generation)"},
+    {"question":"How many steps do runners climb in the Empire State Building race?","answer":1576,"unit":"steps","fact":"The fastest runners do it in about 10 minutes.","source":"https://en.wikipedia.org/wiki/Empire_State_Building"},
+    {"question":"How many rooms are in the White House?","answer":132,"unit":"rooms","fact":"It also has 35 bathrooms.","source":"https://en.wikipedia.org/wiki/White_House"},
+    {"question":"How many Earth days long is a year on Mars?","answer":687,"unit":"days","fact":"A day on Mars is only about 40 minutes longer than ours.","source":"https://en.wikipedia.org/wiki/Mars"},
+    {"question":"How many Marvel movies are in the Infinity Saga, from Iron Man to Spider-Man: Far From Home?","answer":23,"unit":"movies","fact":"They came out over 11 years, from 2008 to 2019.","source":"https://en.wikipedia.org/wiki/Marvel_Cinematic_Universe"},
+    {"question":"How many teeth does an adult human usually have, wisdom teeth included?","answer":32,"unit":"teeth","fact":"Children have 20 baby teeth first.","source":"https://en.wikipedia.org/wiki/Human_tooth"},
+    {"question":"In what year did the first Harry Potter book come out?","answer":1997,"fact":"Only 500 copies were printed at first.","source":"https://en.wikipedia.org/wiki/Harry_Potter_and_the_Philosopher's_Stone"},
+    {"question":"How fast does light travel, in kilometers per second?","answer":299792,"fact":"It could circle the Earth more than 7 times in a second.","source":"https://en.wikipedia.org/wiki/Speed_of_light"},
+    {"question":"How many kilometers long is the Great Wall of China, counting every branch from every dynasty?","answer":21196,"unit":"km","fact":"That is more than half the distance around the Earth.","source":"https://en.wikipedia.org/wiki/Great_Wall_of_China"}
   ]
 }

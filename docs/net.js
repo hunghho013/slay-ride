@@ -1,7 +1,8 @@
 'use strict';
 // Gets everyone's phone into the same game. Two ways:
 //  - Room codes (the web version): the creator's browser runs the game, and friends connect straight to it.
-//    A free public service (PeerJS) only introduces the phones to each other.
+//    A free public service (PeerJS) only introduces the phones to each other. When they can't reach each other
+//    directly, which is common across the internet, messages take the encrypted backup route in relay.js.
 //  - Server (npm start): a computer on the wifi runs the game, see server.js.
 const Net = (() => {
   const params = new URLSearchParams(location.search);
@@ -10,6 +11,10 @@ const Net = (() => {
   const PREFIX = 'slay-ride-holiday-', LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels, so codes never spell anything
   const PING = 3000, SILENT = 10000, KEEP_ROOM = 6 * 3600 * 1000;
   const CLOSED = 'The host closed the room.';
+  const BACKUP_AFTER = 2500, DIRECT_WAIT = 12000;
+  const ONLY_RELAY = params.has('relay'); // for testing: act as if a direct connection never works
+  // These only tell a phone its own public address, so that phones on different networks can find each other.
+  const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
   let cb = {};
 
   const disk = {
@@ -30,12 +35,12 @@ const Net = (() => {
   function unclaim(name) { claims.get(name)?.(); claims.delete(name); }
   const site = location.host + location.pathname.replace(/index\.html$/, '').replace(/\/$/, '');
   const roomUrl = code => `${location.origin}${location.pathname}?room=${code}`;
-  const setAddress = code => history.replaceState(null, '', code ? '?room=' + code + (TV ? '&tv' : '') : location.pathname);
+  const setAddress = code => history.replaceState(null, '', code ? '?room=' + code + (TV ? '&tv' : '') + (ONLY_RELAY ? '&relay' : '') : location.pathname);
 
   // ---------- a room in someone's browser: the host ----------
   const host = {
     async open(saved) {
-      Object.assign(this, { conns: new Set(), game: null, peer: null, token: null });
+      Object.assign(this, { conns: new Set(), game: null, peer: null, relay: null, token: null });
       let cats;
       try { cats = await SlayQuestions.fetchCategories(); } catch { return goHome('The questions didn’t load. Check your connection and try again.'); }
       if (role !== this) return;
@@ -74,9 +79,11 @@ const Net = (() => {
     show(c) { if (c.hello && c.conn.open) c.conn.send({ t: 'state', s: this.dress(c.token) }); },
 
     connect() {
-      const peer = this.peer = new Peer(PREFIX + this.code, { debug: 0 });
+      const peer = this.peer = new Peer(PREFIX + this.code, { debug: 0, config: ICE });
+      clearTimeout(this.relayTimer);
+      this.relayTimer = setTimeout(() => this.listen(), 6000); // the introduction service may be down
       const mine = () => role === this && this.peer === peer;
-      peer.on('open', () => { if (mine()) { this.live = this.fixed = true; cb.onLink(null); this.changed(); } });
+      peer.on('open', () => { if (mine()) { this.opened(); this.listen(); } });
       peer.on('connection', conn => { if (mine()) this.greet(conn); else conn.close(); });
       peer.on('disconnected', () => { if (mine()) setTimeout(() => { if (mine() && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000); });
       peer.on('error', e => {
@@ -89,6 +96,14 @@ const Net = (() => {
         if (!this.live) cb.onLink('Opening the room is taking a while. Still trying…');
         setTimeout(() => { if (mine() && (peer.destroyed || (!this.live && !peer.open))) { peer.destroy(); this.connect(); } }, 3000); // never drop a live room: friends stay connected without the service
       });
+    },
+    opened() { this.live = this.fixed = true; cb.onLink(null); this.changed(); },
+    // Friends who can't connect directly come in through the backup route.
+    listen() {
+      clearTimeout(this.relayTimer);
+      if (role !== this || this.relay) return;
+      const relay = this.relay = Relay.host(this.code, conn => { if (role === this && this.relay === relay) this.greet(conn); else conn.close(); },
+        () => { if (role === this && this.relay === relay && !this.live) this.opened(); });
     },
     greet(conn) {
       const c = { conn, token: null, last: Date.now(), hello: false };
@@ -130,7 +145,7 @@ const Net = (() => {
       p.offTimer = setTimeout(() => { if (role === this && ![...this.conns].some(c => c.token === p.token)) this.game.setOnline(p, false); }, 5000);
     },
     check() { for (const c of [...this.conns]) if (Date.now() - c.last > SILENT) { c.conn.close(); this.drop(c); } },
-    wake() { if (this.peer && !this.peer.destroyed && this.peer.disconnected) this.peer.reconnect(); },
+    wake() { this.relay?.wake(); if (this.peer && !this.peer.destroyed && this.peer.disconnected) this.peer.reconnect(); },
 
     join({ name, animal }) {
       const r = this.game.join(name, animal);
@@ -147,48 +162,81 @@ const Net = (() => {
       if (this.game) [this.game.timer, ...(this.game.robotTimers || []), ...this.game.players.map(p => p.offTimer)].forEach(t => clearTimeout(t));
       if (this.token) disk.set('host', null);
       unclaim('host-' + this.code);
-      const peer = this.peer; this.peer = null;
-      setTimeout(() => peer?.destroy(), 400); // let the goodbye go out
+      clearTimeout(this.relayTimer);
+      const { peer, relay } = this; this.peer = this.relay = null;
+      setTimeout(() => { peer?.destroy(); relay?.close(); }, 600); // let the goodbye go out
     },
   };
 
   // ---------- a room in someone's browser: a friend ----------
   const guest = {
     async open(code) {
-      Object.assign(this, { code, token: null, seen: false, tries: 0, waiting: new Map(), nextId: 1, conn: null });
+      Object.assign(this, { code, token: null, seen: false, tries: 0, waiting: new Map(), nextId: 1, conn: null, peer: null, viaRelay: ONLY_RELAY });
       cb.onHome({ busy: true, cancel: true, message: `Looking for room ${code}…` });
       setAddress(code);
       const seat = TV ? null : disk.get('seat-' + code);
       if (seat && await claim('seat-' + seat)) this.token = seat;
       if (role !== this || this.code !== code) return;
       this.pulse = setInterval(() => this.check(), PING);
-      this.connect();
+      this.attempt();
     },
-    connect() {
-      const peer = this.peer = new Peer({ debug: 0 });
-      const mine = () => role === this && this.peer === peer;
-      peer.on('open', () => { if (mine()) this.dial(); });
-      peer.on('disconnected', () => { if (mine()) setTimeout(() => { if (mine() && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000); });
-      peer.on('error', e => {
-        if (!mine()) return;
-        if (e.type === 'peer-unavailable') {
-          if (!this.seen && ++this.tries >= 3) return goHome(`There’s no room ${this.code} right now. Check the code with your host.`);
-          return void setTimeout(() => { if (mine()) this.dial(); }, 1500);
+    // One try at reaching the host: directly first, then also by the backup route. Whichever opens first is used.
+    attempt() {
+      const go = this.go = {}, out = {};
+      const current = () => role === this && this.go === go;
+      clearTimeout(this.backupTimer); clearTimeout(this.directTimer);
+      this.relay?.close(); this.relay = null; this.conn = null;
+      const backup = () => {
+        if (!current() || this.conn || this.relay) return;
+        const conn = this.relay = Relay.join(this.code);
+        conn.on('open', () => take(conn, true));
+        conn.on('close', () => failed('relay', conn.absent ? 'absent' : 'blocked'));
+      };
+      const failed = (route, why) => {
+        if (!current() || this.conn || out[route]) return;
+        out[route] = why;
+        if (route === 'direct') backup();
+        if (!out.direct || !out.relay) return;
+        this.go = null;
+        if (!this.seen && (++this.tries >= 2 || out.direct === 'absent' && out.relay === 'absent')) {
+          return goHome(out.direct === 'absent' || out.relay === 'absent' ? `There’s no room ${this.code} right now. Check the code, and that your host has the room open.`
+            : `Your phone can’t reach room ${this.code}. Check your internet connection, or switch between wifi and mobile data, then try again.`);
         }
-        if (e.type === 'browser-incompatible') return goHome('This browser can’t join rooms. Try Chrome or Safari.');
-        setTimeout(() => { if (mine() && (peer.destroyed || !peer.open) && !this.conn?.open) { peer.destroy(); this.connect(); } }, 3000);
-      });
+        setTimeout(() => { if (role === this && !this.go) this.attempt(); }, 1500);
+      };
+      const take = (conn, relayed) => {
+        if (!current() || this.conn) return conn.close();
+        clearTimeout(this.backupTimer); clearTimeout(this.directTimer);
+        this.conn = conn; this.viaRelay = relayed; this.last = Date.now();
+        if (!relayed) { this.relay?.close(); this.relay = null; }
+        const mine = () => role === this && this.conn === conn;
+        conn.on('data', m => { if (mine() && m && typeof m === 'object') { this.last = Date.now(); this.hear(m); } });
+        conn.on('close', () => { if (mine()) this.lost(); });
+        conn.send({ t: 'hello', token: this.token });
+      };
+      if (ONLY_RELAY) return failed('direct', 'blocked');
+      this.backupTimer = setTimeout(backup, this.viaRelay ? 0 : BACKUP_AFTER); // go straight to what worked last time
+      this.directTimer = setTimeout(() => failed('direct', 'blocked'), DIRECT_WAIT);
+      const dial = () => {
+        const conn = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
+        if (!conn) return failed('direct', 'blocked');
+        conn.on('open', () => take(conn, false));
+        conn.on('error', () => failed('direct', 'blocked'));
+      };
+      this.absent = () => failed('direct', 'absent');
+      this.noDirect = () => failed('direct', 'blocked');
+      if (this.peer?.open && !this.peer.disconnected) return dial();
+      this.peer?.destroy();
+      const peer = this.peer = new Peer({ debug: 0, config: ICE });
+      const mine = () => role === this && this.peer === peer;
+      peer.on('open', () => { if (mine() && current()) dial(); });
+      peer.on('error', e => { if (mine()) e.type === 'peer-unavailable' ? this.absent() : this.noDirect(); });
     },
-    dial() {
-      if (!this.peer || this.peer.destroyed || this.peer.disconnected) return;
-      const old = this.conn;
-      const conn = this.conn = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
-      if (old) old.close();
-      this.dialed = this.last = Date.now();
-      const mine = () => role === this && this.conn === conn;
-      conn.on('open', () => { if (mine()) { this.last = Date.now(); conn.send({ t: 'hello', token: this.token }); } });
-      conn.on('data', m => { if (mine() && m && typeof m === 'object') { this.last = Date.now(); this.hear(m); } });
-      conn.on('close', () => { if (mine()) { cb.onLink('Lost the room. Trying again…'); setTimeout(() => { if (mine()) this.dial(); }, 1000); } });
+    lost() {
+      this.conn = null;
+      cb.onLink('Lost the room. Trying again…');
+      const go = this.go = {};
+      setTimeout(() => { if (role === this && this.go === go) this.attempt(); }, 800);
     },
     hear(m) {
       if (m.t === 'state' && m.s) { this.seen = true; this.tries = 0; cb.onLink(null); cb.onState(m.s); }
@@ -197,13 +245,13 @@ const Net = (() => {
       if (m.t === 'closed') { disk.set('seat-' + this.code, null); goHome(CLOSED); }
     },
     check() {
-      if (this.conn?.open) this.conn.send({ t: 'ping' });
-      if (!this.conn || Date.now() - this.last <= SILENT) return;
-      if (!this.seen && ++this.tries >= 3) return goHome(`Room ${this.code} is there, but your phone can’t reach it. Join the same wifi as the host and try again.`);
-      if (this.seen) cb.onLink('Lost the room. Trying again…');
-      if (this.peer.destroyed) this.connect(); else this.dial();
+      const conn = this.conn;
+      if (!conn) return;
+      if (conn.open) conn.send({ t: 'ping' });
+      if (Date.now() - this.last <= SILENT) return;
+      this.lost(); conn.close();
     },
-    wake() { if (this.conn && Date.now() - this.last > PING * 2) this.check(); if (this.peer && !this.peer.destroyed && this.peer.disconnected) this.peer.reconnect(); },
+    wake() { this.check(); },
     ask(message) {
       if (!this.conn?.open) return Promise.resolve({ error: 'Not connected to the room yet. Try again in a moment.' });
       const id = this.nextId++;
@@ -223,8 +271,9 @@ const Net = (() => {
       if (forget) { if (this.conn?.open) this.conn.send({ t: 'act', a: { type: 'leave' }, id: 0 }); disk.set('seat-' + this.code, null); }
       clearInterval(this.pulse);
       if (this.token) unclaim('seat-' + this.token);
-      const peer = this.peer; this.peer = this.conn = null;
-      setTimeout(() => peer?.destroy(), 400);
+      clearTimeout(this.backupTimer); clearTimeout(this.directTimer);
+      const { peer, relay } = this; this.peer = this.conn = this.relay = this.go = null;
+      setTimeout(() => { peer?.destroy(); relay?.close(); }, 400);
     },
   };
 

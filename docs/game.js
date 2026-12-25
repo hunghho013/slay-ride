@@ -7,15 +7,16 @@ const LEVELS = ['easy', 'medium', 'hard'];
 const MIN_PLAYERS = 2, MAX_PLAYERS = 7, MAX_GIFTS = 3, MAX_HITS_PER_ROUND = 2;
 const ANIMALS = ['🦌', '🐧', '🐻', '🦙', '🐐', '🐈', '🦆'];
 const LENGTHS = { short: 25, standard: 50, long: 75 };
-const SECONDS = { pick: 20, bet: 25, question: 20, number: 30, vote: 25 };
+const SECONDS = { pick: 25, bet: 25, question: 20, number: 30, vote: 25 };
 const NO_RUSH = ['twist', 'mischief', 'reveal', 'numberReveal', 'voteReveal']; // no clock: these wait until everyone taps ready
 // Surprise rounds: every third trivia question comes with a twist.
 const TWISTS = ['double', 'lightning', 'target'], TWIST_EVERY = 3, LIGHTNING_SECONDS = 10, LIGHTNING_BONUS = 3;
 const CLOSE = 6; // spaces from the finish where the final stretch begins: one brave right answer
 const REACTIONS = 4, REACT_GAP = 200;
+const LAG = 1500; // the most a slow connection can be forgiven when working out who was fastest
 const BETS = { trot: { win: 2, lose: 0 }, gallop: { win: 3, lose: 1 }, fly: { win: 5, lose: 4 } };
 const GIFTS = {
-  snowball: { target: true }, freeze: { target: true }, blizzard: { target: true }, swipe: { target: true },
+  snowball: { target: true }, freeze: { target: true }, blizzard: { target: true }, swipe: { target: true }, mixup: { target: true },
   boost: { target: false }, cocoa: { passive: true },
 };
 
@@ -40,7 +41,7 @@ class Game {
     Object.assign(this, { load, used, saveUsed, onChange, onReact, clock });
     this.now = clock.now;
     this.players = [];
-    this.settings = { length: 'standard', off: [] };
+    this.settings = { length: 'standard', off: [], apart: false };
     this.cats = load();
     this.phase = 'lobby';
     this.round = 0;
@@ -94,7 +95,7 @@ class Game {
     Object.assign(p, { pos: 0, gifts: [this.randomGift()], streak: 0, right: 0, asked: 0, speed: 0, flew: 0, thrown: 0, hit: 0, matched: 0, votes: 0, closest: 0, lateRound: null, grudge: null });
     this.clearRound(p);
   }
-  clearRound(p) { Object.assign(p, { bet: null, gift: null, target: null, frozen: false, blizzard: false, boost: false, hits: 0, answer: null, answerAt: null, ready: false, result: null }); }
+  clearRound(p) { Object.assign(p, { bet: null, gift: null, target: null, frozen: false, blizzard: false, decoy: null, boost: false, hits: 0, answer: null, answerAt: null, ready: false, result: null }); }
   randomGift() { return pickOne(Object.keys(GIFTS)); }
   giveGift(p) {
     if (p.gifts.length >= MAX_GIFTS) return null;
@@ -183,7 +184,7 @@ class Game {
         const bet = pickOne({ easy: ['gallop', 'fly', 'fly'], medium: ['trot', 'gallop', 'fly'], hard: ['trot', 'trot', 'gallop'] }[q.level]);
         return { type: 'bet', bet, ...(use && { gift, target: this.robotTarget(p).id }) };
       }
-      case 'question': return { type: 'answer', i: Math.random() < ROBOT_RIGHT[q.level] * (p.blizzard ? 0.6 : 1) ? q.correct : pickOne([0, 1, 2, 3].filter(i => i !== q.correct)) };
+      case 'question': return { type: 'answer', i: Math.random() < (p.decoy ? 0.3 : ROBOT_RIGHT[q.level] * (p.blizzard ? 0.6 : 1)) ? q.correct : pickOne([0, 1, 2, 3].filter(i => i !== q.correct)) };
       case 'number': {
         const year = q.answer > 1500 && q.answer < 2100 && Number.isInteger(q.answer) && !q.unit;
         return { type: 'guess', n: Math.round(year ? q.answer + between(-30, 30) : q.answer * between(0.5, 1.6)) };
@@ -352,8 +353,9 @@ class Game {
       t.hit++;
       const e = { type, from: p.id, to: t.id, outcome: 'hit' };
       if (type === 'snowball') e.moved = -this.move(t, -3);
-      if (type === 'freeze') { t.frozen = true; t.bet = 'trot'; }
+      if (type === 'freeze') t.frozen = true;
       if (type === 'blizzard') t.blizzard = true;
+      if (type === 'mixup') t.decoy = this.wrongQuestion();
       if (type === 'swipe') {
         // Gifts already in play this round can't be stolen.
         const loose = [...t.gifts];
@@ -369,25 +371,32 @@ class Game {
     this.enter(this.events.length ? 'mischief' : 'question');
   }
 
+  // A question from somewhere else entirely. Its victim still sees the real answers.
+  wrongQuestion() {
+    const all = this.pool('quiz'), other = all.filter(c => c.name !== this.q.category);
+    return pickOne(pickOne(other.length ? other : all).questions.filter(q => q.question !== this.q.question)).question;
+  }
+
+  // Frozen sleighs can't move at all, forward or back, whatever happens with the question.
   scoreQuiz() {
     const right = this.players.filter(p => p.answer === this.q.correct).sort((a, b) => a.answerAt - b.answerAt);
-    const twist = this.twist?.type;
+    const twist = this.twist?.type, fastest = right.length > 1 ? right.find(p => !p.frozen) : null;
     for (const p of this.players) {
       if (this.sittingOut(p)) continue;
       const bet = BETS[p.bet] || BETS.trot, won = right.includes(p);
-      const r = { right: won, answered: p.answer !== null, bet: p.bet, first: won && right[0] === p && right.length > 1 };
+      const r = { right: won, answered: p.answer !== null, bet: p.bet, first: p === fastest, frozen: p.frozen, decoy: p.decoy };
       p.asked++;
       if (p.bet === 'fly') p.flew++;
       if (won) {
         p.right++; p.streak++; p.speed += p.answerAt;
         r.boost = p.boost;
-        r.moved = this.move(p, bet.win * this.times(p) + (r.first ? this.firstBonus : 0));
+        r.moved = p.frozen ? 0 : this.move(p, bet.win * this.times(p) + (r.first ? this.firstBonus : 0));
         if (p.streak % 2 === 0) r.gift = this.giveGift(p);
-      } else { p.streak = 0; r.moved = this.move(p, -bet.lose); }
+      } else { p.streak = 0; r.moved = p.frozen ? 0 : this.move(p, -bet.lose); }
       p.result = r;
     }
     const t = twist === 'target' && this.byId(this.twist.target);
-    if (t?.result && !right.includes(t) && right.length) t.result.knocked = -this.move(t, -right.length);
+    if (t?.result && !t.frozen && !right.includes(t) && right.length) t.result.knocked = -this.move(t, -right.length);
     this.enter('reveal');
   }
   get firstBonus() { return this.twist?.type === 'lightning' ? LIGHTNING_BONUS : 1; }
@@ -397,8 +406,8 @@ class Game {
   canWin(p) {
     if (this.sittingOut(p)) return false;
     const seen = ['mischief', 'question'].includes(this.phase), quiz = seen || ['twist', 'pick', 'bet'].includes(this.phase);
-    const bet = seen && p.frozen ? BETS.trot : BETS.fly;
-    const most = quiz ? bet.win * this.times({ boost: seen && p.boost }) + this.firstBonus : { number: 5, vote: 2 }[this.phase] || 0;
+    if (seen && p.frozen) return false;
+    const most = quiz ? BETS.fly.win * this.times({ boost: seen && p.boost }) + this.firstBonus : { number: 5, vote: 2 }[this.phase] || 0;
     return most > 0 && p.pos + most >= this.finish;
   }
 
@@ -501,7 +510,7 @@ class Game {
       case 'answer':
         if (this.phase !== 'question' || p.answer !== null) return 'Answers are closed.';
         if (![0, 1, 2, 3].includes(m.i)) return 'Pick one of the answers.';
-        p.answer = m.i; p.answerAt = this.now() - this.phaseStart; break;
+        p.answer = m.i; p.answerAt = this.took(m.ms); break;
       case 'guess':
         if (this.phase !== 'number' || p.answer !== null) return 'Guesses are closed.';
         if (!Number.isFinite(m.n) || Math.abs(m.n) > 1e12) return 'Type a number.';
@@ -518,6 +527,12 @@ class Game {
     this.onChange();
   }
 
+  // Friends far away see the question a moment later, so their phone says how long they really took.
+  took(ms) {
+    const here = this.now() - this.phaseStart;
+    return Number.isFinite(ms) ? Math.max(0, here - LAG, Math.min(here, ms)) : here;
+  }
+
   // Reactions fly across every screen and are gone, so they aren't part of the saved game.
   react(p, i) {
     if (!Number.isInteger(i) || i < 0 || i >= REACTIONS) return 'Unknown reaction.';
@@ -532,6 +547,7 @@ class Game {
       case 'settings':
         if (this.phase !== 'lobby') return;
         if (Object.hasOwn(LENGTHS, m.length)) this.settings.length = m.length;
+        if (typeof m.apart === 'boolean') this.settings.apart = m.apart;
         if (Array.isArray(m.off)) {
           const off = m.off.filter(id => this.cats.some(c => c.id === id));
           if (!this.cats.some(c => c.type === 'quiz' && !off.includes(c.id))) return 'Keep at least one trivia category on.';
@@ -583,7 +599,7 @@ class Game {
       twist: this.twist, stretch: ph !== 'lobby' && ph !== 'final' && this.players.some(p => p.pos >= this.finish - CLOSE),
       close: this.players.filter(p => this.canWin(p)).map(p => p.id),
       settings: this.settings, animals: ANIMALS,
-      cats: this.cats.map(c => ({ id: c.id, name: c.name, type: c.type, count: c.questions.length })),
+      cats: ph !== 'lobby' ? [] : this.cats.map(c => ({ id: c.id, name: c.name, type: c.type, count: c.questions.length })),
       players: this.players.map(p => ({
         id: p.id, name: p.name, animal: p.animal, color: p.color, pos: p.pos, gifts: p.gifts.length, online: p.online, bot: p.bot,
         waiting: this.sittingOut(p),
@@ -591,15 +607,15 @@ class Game {
         ...(shown && { result: p.result, answer: p.answer }),
       })),
     };
-    if (ph === 'pick') { v.pickerId = this.pickerId; v.offers = this.offers.map(o => ({ category: o.cat.name, level: o.level })); }
+    if (ph === 'pick') { v.pickerId = this.pickerId; if (me?.id === this.pickerId) v.offers = this.offers.map(o => ({ category: o.cat.name, level: o.level })); }
     if (q && ph !== 'lobby' && ph !== 'final') {
       v.q = { category: q.category, level: q.level };
-      if (ph !== 'bet' && ph !== 'mischief') Object.assign(v.q, { text: q.question, options: q.options, unit: q.unit });
+      if (ph !== 'bet' && ph !== 'mischief') Object.assign(v.q, { text: ph === 'question' && me?.decoy || q.question, options: q.options, unit: q.unit });
       if (shown) Object.assign(v.q, { correct: q.correct, answer: q.answer, fact: q.fact, source: q.source, tally: q.tally, winners: q.winners });
     }
     if (ph === 'mischief') v.events = this.events;
     if (ph === 'final') { v.order = this.order; v.awards = this.awards; }
-    if (me) v.you = { id: me.id, gifts: me.gifts, bet: me.bet, gift: me.gift, target: me.target, frozen: me.frozen, blizzard: me.blizzard, boost: me.boost, answer: me.answer, ready: me.ready, waiting: this.sittingOut(me), streak: me.streak };
+    if (me) v.you = { id: me.id, gifts: me.gifts, bet: me.bet, gift: me.gift, target: me.target, frozen: me.frozen, blizzard: me.blizzard, decoy: ph === 'mischief' ? null : me.decoy, boost: me.boost, answer: me.answer, ready: me.ready, waiting: this.sittingOut(me), streak: me.streak };
     return v;
   }
 }

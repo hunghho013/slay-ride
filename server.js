@@ -11,7 +11,7 @@ const OFFLINE_AFTER = 8000;
 const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/tv': ['index.html', 'text/html; charset=utf-8'],
-  ...Object.fromEntries(['app.js', 'net.js', 'sound.js', 'knit.js', 'qr.js', 'game.js', 'questions.js', 'vendor/peerjs.min.js'].map(f => ['/' + f, [f, 'text/javascript; charset=utf-8']])),
+  ...Object.fromEntries(['app.js', 'net.js', 'relay.js', 'sound.js', 'knit.js', 'qr.js', 'game.js', 'questions.js', 'vendor/peerjs.min.js'].map(f => ['/' + f, [f, 'text/javascript; charset=utf-8']])),
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
 

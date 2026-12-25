@@ -92,12 +92,59 @@ test('gifts: snowball, freeze, cocoa, swipe, rocket', () => {
   a.gifts = ['snowball']; b.gifts = ['freeze']; c.gifts = ['swipe']; d.gifts = ['snowball']; e.gifts = ['boost', 'cocoa'];
   toQuestion(g, [{ gift: 'snowball', target: b.id }, { gift: 'freeze', target: c.id }, { gift: 'swipe', target: a.id, bet: 'fly' }, { gift: 'snowball', target: e.id }, { gift: 'boost', bet: 'fly' }]);
   assert.equal(b.pos, 7);
-  assert.equal(c.bet, 'trot');
+  assert.equal(c.frozen, true); assert.equal(c.bet, 'fly');
   assert.deepEqual([a.pos, c.pos], [8, 12]);
   assert.equal(e.pos, 10); assert.deepEqual(e.gifts, []);
   until(g, { step: () => g.next() }, 'question');
   g.players.forEach(p => g.act(p, { type: 'answer', i: p === e ? g.q.correct : wrong(g) }));
   assert.equal(e.pos, 20);
+  assert.equal(c.pos, 12, 'frozen, so a wrong Fly bet costs nothing');
+});
+
+test('freeze: no moving in any direction, but a right answer still counts', () => {
+  const { g, clock } = make(3); g.start(); const [a, b, c] = g.players; g.players.forEach(p => { p.pos = 10; p.gifts = []; });
+  b.gifts = ['freeze']; a.streak = 1;
+  g.twist = { type: 'target', target: a.id };
+  toQuestion(g, [{ bet: 'fly' }, { bet: 'trot', gift: 'freeze', target: a.id }, { bet: 'trot' }]); until(g, { step: () => g.next() }, 'question');
+  const all = right => [a, b, c].forEach((p, i) => { clock.setTimeout(() => {}, 500); clock.step(); g.act(p, { type: 'answer', i: right[i] ? g.q.correct : wrong(g) }); });
+  const saved = g.save(); all([1, 1, 1]);
+  assert.deepEqual([a.pos, b.pos, c.pos], [10, 13, 12], 'the bonus goes to the fastest sleigh that can move');
+  assert.equal(a.streak, 2); assert.equal(a.gifts.length, 1); assert.equal(a.result.frozen, true); assert.equal(a.result.moved, 0);
+  const again = make(0); again.g.restore(saved); again.g.players.forEach((p, i) => again.g.act(p, { type: 'answer', i: i ? again.g.q.correct : wrong(again.g) }));
+  assert.equal(again.g.players[0].pos, 10, 'ganging up on a frozen leader does nothing');
+});
+
+test('mixed-up mail: only the victim gets another question, with the real answers, and can still be right', () => {
+  const { g } = make(3); g.start(); const [a, b] = g.players; g.players.forEach(p => { p.pos = 10; p.gifts = []; });
+  a.gifts = ['mixup'];
+  toQuestion(g, [{ gift: 'mixup', target: b.id }]); assert.equal(g.phase, 'mischief');
+  assert.ok(!JSON.stringify(g.view(b)).includes(JSON.stringify(b.decoy)), 'no peeking at it early');
+  until(g, { step: () => g.next() }, 'question');
+  const real = g.q.question, va = g.view(a).q, vb = g.view(b).q;
+  assert.equal(va.text, real); assert.notEqual(vb.text, real); assert.deepEqual(vb.options, va.options);
+  assert.ok(!JSON.stringify(g.view(b)).includes(JSON.stringify(real)), 'the real question must not reach the victim');
+  assert.ok(!JSON.stringify(g.view(a)).includes(JSON.stringify(vb.text)));
+  const saved = make(0); saved.g.restore(JSON.parse(JSON.stringify(g.save()))); assert.equal(saved.g.view(saved.g.players[1]).q.text, vb.text, 'survives a reload');
+  g.players.forEach(p => g.act(p, { type: 'answer', i: g.q.correct }));
+  assert.equal(b.pos, 12); assert.equal(g.view(b).q.text, real); assert.equal(b.result.decoy, vb.text);
+});
+
+test('a slow connection is forgiven a little when working out who was fastest', () => {
+  const { g, clock } = make(2); g.start(); g.players.forEach(p => { p.gifts = []; }); const [near, far] = g.players;
+  toQuestion(g, [{}]); const wait = ms => { clock.setTimeout(() => {}, ms); clock.step(); };
+  wait(5000); g.act(near, { type: 'answer', i: g.q.correct, ms: 5000 }); wait(400);
+  assert.equal(g.took(1), 3900, 'nobody can claim to be much faster than they were');
+  assert.equal(g.took(99999), 5400); assert.equal(g.took(NaN), 5400); assert.equal(g.took(undefined), 5400);
+  g.act(far, { type: 'answer', i: g.q.correct, ms: 4800 });
+  assert.deepEqual([near.pos, far.pos], [2, 3]);
+});
+
+test('backup route: packets are split and joined correctly', () => {
+  const { packet, read } = require('../docs/relay'), long = new Uint8Array(20000).fill(7), seen = [];
+  const all = [...packet(0x30, [1, 2]), ...packet(0xd0), ...packet(0x30, long)];
+  let left = new Uint8Array(0);
+  for (let i = 0; i < all.length; i += 777) left = read(new Uint8Array([...left, ...all.slice(i, i + 777)]), (type, body) => seen.push([type, body.length]));
+  assert.deepEqual(seen, [[3, 2], [13, 0], [3, 20000]]); assert.equal(left.length, 0);
 });
 
 test('nobody is hit more than twice in a round, and extra attackers keep their gift', () => {
@@ -238,7 +285,7 @@ test('the final stretch says who could win, and never says it wrongly', () => {
   g.twist = { type: 'double' }; assert.deepEqual(g.view(a).close, [a.id, b.id]);
   g.twist = null; g.choose(0); a.gifts = b.gifts = []; c.gifts = ['freeze'];
   g.act(a, { type: 'bet', bet: 'fly' }); g.act(b, { type: 'bet', bet: 'fly' }); g.act(c, { type: 'bet', bet: 'trot', gift: 'freeze', target: a.id });
-  assert.equal(g.phase, 'mischief'); assert.deepEqual(g.view(a).close, [], 'frozen players can only trot');
+  assert.equal(g.phase, 'mischief'); assert.deepEqual(g.view(a).close, [], 'frozen players can’t move');
   a.pos = 10; assert.equal(g.view(a).stretch, false);
 });
 

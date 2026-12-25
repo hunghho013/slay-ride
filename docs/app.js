@@ -14,8 +14,9 @@ const BETS = [
 ];
 const GIFTS = {
   snowball: ['☃️', 'Snowball', 'Knock someone back 3 spaces', true],
-  freeze: ['🧊', 'Freeze', 'Someone can only bet Trot this round', true],
+  freeze: ['🧊', 'Freeze', 'Someone can’t move this round, even if they’re right', true],
   blizzard: ['🌨️', 'Blizzard', 'Snow blurs someone’s answers for most of the question', true],
+  mixup: ['📬', 'Mixed-up mail', 'Someone gets a totally wrong question, but the same answers', true],
   swipe: ['🧤', 'Sticky mittens', 'Steal a gift, or 2 spaces if they have none', true],
   boost: ['🚀', 'Rocket sleigh', 'Move double if you’re right this round', false],
   cocoa: ['☕', 'Hot cocoa', 'Blocks the next attack on you by itself', false],
@@ -92,11 +93,15 @@ const waitLine = () => `<p class="wait" data-wait role="status">${esc(waiting())
 const readyLabel = () => beat() < 3 ? 'Wait for it…' : S.you.ready ? 'Ready' : S.phase === 'twist' ? 'Bring it on' : S.phase === 'mischief' ? 'Ready for the question' : S.players.some(p => p.pos >= S.finish) ? 'See who won' : 'Ready for the next round';
 const readyBar = () => S.you ? `<div class="dock">${S.phase === 'twist' ? '' : reactBar()}<button class="primary" data-act="ready" ${S.you.ready || beat() < 3 ? 'disabled' : ''}>${readyLabel()}</button>${waitLine()}</div>` : waitLine();
 
+// Tapping only highlights a choice. Nothing is sent until they confirm, or the clock is about to run out.
+const confirmBar = stuck => `<div class="dock">${stuck ? '' : `<button class="primary" data-act="confirm" ${ui.choice == null ? 'disabled' : ''}>${confirmLabel()}</button>`}${waitLine()}</div>`;
+const confirmLabel = () => ui.choice == null ? (S.phase === 'vote' ? 'Pick someone' : 'Pick an answer') : S.phase === 'vote' ? 'Confirm vote' : 'Confirm answer';
+
 const rules = () => `<details class="rules"><summary>How to play</summary>
   <ol>
     <li><b>A random player picks</b> the category and difficulty. Everyone gets a turn before anyone goes twice.</li>
     <li><b>Bet before you see the question.</b> Trot is safe, Gallop is braver, and Fly wins or loses the most.</li>
-    <li><b>Answer on your phone.</b> Right answers move you forward. The fastest right answer gets 1 extra space.</li>
+    <li><b>Answer on your phone.</b> Tap an answer, then confirm it. Right answers move you forward. The fastest right answer gets 1 extra space.</li>
     <li><b>Sabotage your friends.</b> When you bet, you can play a gift on someone. Everyone’s sabotage lands together, right before the question. You start with one random gift, and earn another each time you get 2 right in a row.</li>
     <li><b>Every few rounds</b> there is a closest guess or a “most likely to” vote. Match the group’s vote to move 2 spaces.</li>
     <li><b>Surprise rounds</b> change the rules for one question: double distance, a 10 second lightning round, or everyone against the leader.</li>
@@ -111,7 +116,7 @@ const invite = () => offRoom()
   ? `<section class="room"><p>Room code</p><p class="sr">${[...S.room].join(' ')}</p><canvas class="sweater" data-knit="${S.room}" aria-hidden="true"></canvas></section>
     <section class="panel invite"><div class="qr">${qr(S.url)}</div>
       <div><h2>${S.open ? 'Bring your friends in' : 'Opening the room…'}</h2><p>Scan this, or open</p><p class="url">${esc(S.site).replace(/\//g, '/<wbr>')}</p><p>and type the code.</p></div>
-      ${navigator.share ? '<button class="soft" data-act="share">Send the link</button>' : ''}</section>`
+      ${navigator.share ? '<button class="soft" data-act="share">Send the link</button>' : '<button class="soft" data-act="copy">Copy the link</button>'}</section>`
   : `<section class="panel invite"><div class="qr">${qr(S.url)}</div>
       <div><h2>Bring your friends in</h2><p>On the same wifi, scan this code or open</p><p class="url">${esc(S.url.replace(/^https?:\/\//, ''))}</p></div></section>`;
 const qr = url => { try { return SlayQR.qrSvg(url); } catch { return ''; } };
@@ -156,7 +161,8 @@ const screens = {
         <li style="--yarn:${Knit.YARN[p.color]}"><span class="badge" aria-hidden="true">${p.animal}</span><span>${esc(p.name)}${seatedNote(p)}</span>
         ${host && p.id !== S.you.id ? `<button class="quiet" data-act="kick" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button>` : ''}</li>`).join('')}</ul>
         ${host && n < 7 ? '<button class="soft" data-act="robot">Add a robot</button>' : ''}</section></div>
-      ${host ? `<section class="panel"><h2>Game length</h2><div class="choices" role="group" aria-label="Game length">${[['short', '15 min', 'First to 25'], ['standard', '30 min', 'First to 50'], ['long', '45 min', 'First to 75']].map(([k, a, b]) => `
+      ${host ? `<section class="panel">${offRoom() ? `<h2>Where is everyone?</h2><div class="choices two" role="group" aria-label="Where is everyone?">${[[false, 'Same room', 'Music on your phone'], [true, 'Far apart', 'Music on every phone']].map(([k, a, b]) => `
+        <button data-apart="${k}" aria-pressed="${!!S.settings.apart === k}"><b>${a}</b><span>${b}</span></button>`).join('')}</div>` : ''}<h2>Game length</h2><div class="choices" role="group" aria-label="Game length">${[['short', '15 min', 'First to 25'], ['standard', '30 min', 'First to 50'], ['long', '45 min', 'First to 75']].map(([k, a, b]) => `
         <button data-length="${k}" aria-pressed="${S.settings.length === k}"><b>${a}</b><span>${b}</span></button>`).join('')}</div>
         <h2>Rounds to include</h2><div class="toggles">${S.cats.map(c => `<label><input type="checkbox" data-cat="${esc(c.id)}" ${S.settings.off.includes(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${c.count}</small></label>`).join('')}</div></section>` : ''}
       ${host && offRoom() ? '<p class="hint">Your phone runs this game, so keep this page open and your screen on until the race is over.</p>' : ''}
@@ -170,11 +176,14 @@ const screens = {
   },
 
   pick() {
-    const mine = S.you?.id === S.pickerId, p = byId(S.pickerId), rows = new Map();
+    const mine = S.you?.id === S.pickerId, rows = new Map();
+    if (!mine) return `${stretchBar()}${twistBar()}${track()}<section class="stage"><h1>${esc(byId(S.pickerId).name)} is picking the question</h1></section>`;
     S.offers.forEach((o, i) => rows.set(o.category, [...(rows.get(o.category) || []), { ...o, i }]));
-    return `${stretchBar()}${twistBar()}${mine ? '' : track()}<section class="stage"><h1>${mine ? 'Your turn! Pick a category and difficulty' : `${esc(p.name)} is picking the question`}</h1>
-      <div class="offers">${[...rows].map(([name, levels]) => `<div class="offer" role="group" aria-label="${esc(name)}"><b>${esc(name)}</b>${mine
-        ? `<span class="levels">${levels.map(o => `<button class="level ${o.level}" data-pick="${o.i}">${o.level[0].toUpperCase() + o.level.slice(1)}</button>`).join('')}</span>` : ''}</div>`).join('')}</div></section>${mine ? track() : ''}`;
+    const levels = rows.get(ui.cat);
+    return `${stretchBar()}${twistBar()}<section class="stage"><h1>Your turn! Pick a category</h1>
+      <div class="offers" role="group" aria-label="Category">${[...rows.keys()].map(n => `<button data-choose="${esc(n)}" aria-pressed="${n === ui.cat}">${esc(n)}</button>`).join('')}</div></section>${track()}
+      <div class="dock"><div class="levels" role="group" aria-label="Difficulty">${(levels || ['easy', 'medium', 'hard'].map(level => ({ level }))).map(o => `<button class="level ${o.level}" data-pick="${o.i ?? ''}" ${levels ? '' : 'disabled'}>${o.level[0].toUpperCase() + o.level.slice(1)}</button>`).join('')}</div>
+      <p class="wait">${levels ? 'Now tap how hard it should be' : 'Then choose how hard it should be'}</p></div>`;
   },
 
   bet() {
@@ -200,7 +209,7 @@ const screens = {
       if (e.outcome === 'missed') return 'It missed in all the chaos. They keep the gift.';
       return {
         snowball: e.moved ? `Back ${spaces(e.moved)}` : 'Still at the start, so no harm done',
-        freeze: 'Trot only this round', blizzard: 'Good luck reading the answers',
+        freeze: `${e.to === you ? 'You' : 'They'} can’t move this round, right or wrong`, mixup: e.to === you ? 'You’ll get the wrong question. The answers are real, so guess!' : 'They get a completely different question', blizzard: 'Good luck reading the answers',
         swipe: e.outcome === 'hit' ? 'One gift stolen' : e.moved ? `No gifts there, so they took ${spaces(e.moved)}` : 'Nothing there to steal',
         boost: 'Double distance for a right answer',
       }[e.type];
@@ -208,12 +217,12 @@ const screens = {
     // If it happened to you, it takes over your whole screen.
     const hero = (e, i) => {
       const a = esc(byId(e.from).name);
-      const title = e.outcome === 'blocked' ? `You blocked ${a}!` : { snowball: `${a} hit you with a snowball!`, freeze: `${a} froze you!`, blizzard: `${a} sent you a blizzard!`, swipe: `${a} robbed you!` }[e.type];
+      const title = e.outcome === 'blocked' ? `You blocked ${a}!` : { snowball: `${a} hit you with a snowball!`, freeze: `${a} froze you!`, blizzard: `${a} sent you a blizzard!`, mixup: `${a} mixed up your mail!`, swipe: `${a} robbed you!` }[e.type];
       return `<div class="attack${landed(e) ? '' : ' safe'}" style="--i:${i}"><span class="attack-icon" aria-hidden="true">${e.outcome === 'blocked' ? '☕' : GIFTS[e.type][0]}</span><h1>${title}</h1><p>${outcome(e)}</p></div>`;
     };
     const line = (e, i) => {
       const A = who(byId(e.from)), B = e.to && who(byId(e.to));
-      const main = { snowball: `${A} threw a snowball at ${B}`, freeze: `${A} froze ${B}`, blizzard: `${A} sent a blizzard to ${B}`, swipe: `${A} tried to rob ${B}`, boost: `${A} fired up a rocket sleigh` }[e.type];
+      const main = { snowball: `${A} threw a snowball at ${B}`, freeze: `${A} froze ${B}`, blizzard: `${A} sent a blizzard to ${B}`, mixup: `${A} mixed up the mail of ${B}`, swipe: `${A} tried to rob ${B}`, boost: `${A} fired up a rocket sleigh` }[e.type];
       return `<li class="${e.from === you && (landed(e) || e.type === 'boost') ? 'yours' : ''}" style="--i:${i + mine.length}"><span class="icon" aria-hidden="true">${GIFTS[e.type][0]}</span><span><b>${main}</b><br>${outcome(e)}</span></li>`;
     };
     const rest = S.events.filter(e => !mine.includes(e));
@@ -224,11 +233,11 @@ const screens = {
 
   question() {
     const y = S.you, stuck = !y || y.waiting || y.answer !== null, snow = y && y.blizzard && y.answer === null && leftNow() > S.total * (1 - BLIZZARD);
-    const bet = y && y.bet && !y.waiting ? `${y.frozen ? '🧊 Frozen to ' : y.boost ? '🚀 You bet ' : 'You bet '}${BETS.find(b => b[0] === y.bet)[1]}` : '';
+    const bet = y && y.bet && !y.waiting ? `${y.boost ? '🚀 ' : ''}You bet ${BETS.find(b => b[0] === y.bet)[1]}` : '';
+    const note = !y || y.waiting ? '' : [y.decoy && '📬 Wrong question! But one of these is right.', y.frozen && '🧊 You’re frozen, so you won’t move.'].filter(Boolean).join('<br>');
     return `${S.twist || S.stretch ? `<p class="chips">${S.twist ? `<span>${twistInfo().icon} ${twistInfo().name}</span>` : ''}${S.stretch ? `<span>${S.close.length ? `${couldWin()} could win!` : 'Final stretch!'}</span>` : ''}</p>` : ''}<section class="stage question"><p class="crumb">${esc(S.q.category)} ${levelTag(S.q.level)}${bet ? `<span>${bet}</span>` : ''}</p>
-      <h1>${esc(S.q.text)}</h1>
-      <div class="answers${snow ? ' snowed' : ''}">${S.q.options.map((o, i) => `<button data-answer="${i}" ${stuck ? 'disabled' : ''} class="${y?.answer === i ? 'chosen' : ''}">${esc(o)}</button>`).join('')}${snow ? '<div class="snow" aria-hidden="true"></div>' : ''}</div>${snow ? '<p class="snow-note">🌨️ Blizzard! Squint hard.</p>' : ''}
-      ${waitLine()}</section>${TV ? track() : ''}`;
+      <h1>${esc(S.q.text)}</h1>${note ? `<p class="hex">${note}</p>` : ''}
+      <div class="answers${snow ? ' snowed' : ''}">${S.q.options.map((o, i) => `<button data-answer="${i}" ${stuck ? 'disabled' : ''} class="${y?.answer === i ? 'chosen' : ''}" aria-pressed="${(y?.answer ?? ui.choice) === i}">${esc(o)}</button>`).join('')}${snow ? '<div class="snow" aria-hidden="true"></div>' : ''}</div>${snow ? '<p class="snow-note">🌨️ Blizzard! Squint hard.</p>' : ''}</section>${TV ? track() : ''}${confirmBar(stuck)}`;
   },
 
   reveal() {
@@ -236,15 +245,16 @@ const screens = {
     let head = 'Who picked what?', sub = 'Wait for it…';
     if (b && !r) { head = 'Time’s up'; sub = ''; }
     if (b && r) {
-      head = r.right ? `Right! Forward ${spaces(r.moved)}` : r.moved < 0 ? `${r.answered ? 'Not quite' : 'Out of time'}. Back ${spaces(-r.moved)}` : `${r.answered ? 'Not quite' : 'Out of time'}. You stay put`;
+      const none = r.answered ? 'Not quite' : 'Out of time';
+      head = r.frozen ? `${r.right ? 'Right' : none}, but you’re frozen` : r.right ? `Right! Forward ${spaces(r.moved)}` : r.moved < 0 ? `${r.answered ? 'Not quite' : 'Out of time'}. Back ${spaces(-r.moved)}` : `${r.answered ? 'Not quite' : 'Out of time'}. You stay put`;
       const extra = S.twist?.type === 'lightning' ? 3 : 1, double = S.twist?.type === 'double';
-      sub = [r.right && (r.boost && double ? 'Rocket sleigh and double distance tripled it.' : r.boost ? 'Rocket sleigh doubled it.' : double && 'Double distance!'), r.first && `Fastest right answer: ${extra} extra ${extra === 1 ? 'space' : 'spaces'}.`,
+      sub = [r.frozen && 'You didn’t move.', r.right && !r.frozen && (r.boost && double ? 'Rocket sleigh and double distance tripled it.' : r.boost ? 'Rocket sleigh doubled it.' : double && 'Double distance!'), r.first && `Fastest right answer: ${extra} extra ${extra === 1 ? 'space' : 'spaces'}.`,
         r.knocked && `The others knocked you back ${r.knocked} more.`, r.gift && `2 in a row! You earned a gift: ${GIFTS[r.gift][1].toLowerCase()}. Use it when you bet.`].filter(Boolean).join(' ');
     }
     let n = 0;
     const row = (o, i) => `<div class="${!b ? 'hidden-truth' : i === q.correct ? `correct${b === 1 ? ' pop' : ''}` : 'wrong'}"><span>${b && i === q.correct ? '<span class="sr">Correct answer: </span>' : ''}${esc(o)}</span><span class="pickers">${S.players.filter(x => x.answer === i).map(x => `<span title="${esc(x.name)}" style="--i:${n++}">${x.animal}<span class="sr"> ${esc(x.name)}</span></span>`).join('')}</span></div>`;
     return `<section class="result ${!b ? 'hush' : r ? (r.right ? 'good' : 'bad') : ''}"><h1>${head}</h1>${sub ? `<p>${sub}</p>` : ''}</section>${b >= 2 ? track() : ''}
-      <section class="stage"><h2>${esc(q.text)}</h2><div class="answers shown">${q.options.map(row).join('')}</div>${b ? fact(q) : ''}</section>${readyBar()}`;
+      <section class="stage"><h2>${esc(q.text)}</h2>${r?.decoy ? `<p class="hex">📬 You were asked: “${esc(r.decoy)}”</p>` : ''}<div class="answers shown">${q.options.map(row).join('')}</div>${b ? fact(q) : ''}</section>${readyBar()}`;
   },
 
   number() {
@@ -267,7 +277,7 @@ const screens = {
   vote() {
     const y = S.you, off = !y || y.waiting || y.answer !== null;
     return `${stretchBar()}<section class="stage question"><p class="crumb">Match the group’s vote to move 2 spaces</p><h1>${esc(S.q.text)}</h1>
-      <div class="ballot">${S.players.map(p => `<button data-vote="${p.id}" ${off ? 'disabled' : ''} class="${y?.answer === p.id ? 'chosen' : ''}" style="--yarn:${Knit.YARN[p.color]}"><span class="badge" aria-hidden="true">${p.animal}</span>${esc(p.id === y?.id ? 'You' : p.name)}</button>`).join('')}</div>${waitLine()}</section>${TV ? track() : ''}`;
+      <div class="ballot">${S.players.map(p => `<button data-vote="${p.id}" ${off ? 'disabled' : ''} class="${y?.answer === p.id ? 'chosen' : ''}" aria-pressed="${(y?.answer ?? ui.choice) === p.id}" style="--yarn:${Knit.YARN[p.color]}"><span class="badge" aria-hidden="true">${p.animal}</span>${esc(p.id === y?.id ? 'You' : p.name)}</button>`).join('')}</div></section>${TV ? track() : ''}${confirmBar(off)}`;
   },
 
   voteReveal() {
@@ -316,7 +326,7 @@ function render(force) {
   if (newPhase) {
     const fresh = !phaseKey;
     phaseKey = pk;
-    Object.assign(ui, { bet: null, gift: null, target: null, guess: '', menu: false });
+    Object.assign(ui, { bet: null, gift: null, target: null, guess: '', menu: false, choice: null, cat: null });
     if (attacksOnMe().some(landed)) navigator.vibrate?.([120, 60, 120, 60, 300]);
     startBeats(fresh);
     playEffect();
@@ -345,19 +355,42 @@ function render(force) {
   }
   document.documentElement.classList.toggle('stretch', !!ui.stretch);
   playMusic();
+  lastCall();
   const w = $('[data-wait]');
   if (w) { const t = waiting(); if (w.textContent !== t) w.textContent = t; }
   tickTimer();
   animateLanes();
 }
 
-// The host's phone (or the big screen) is the speaker, unless people choose otherwise.
+// The host's phone (or the big screen) is the speaker, unless people are far apart or choose otherwise.
+const speaker = () => TV || isHost() || !!S.settings.apart;
 function playMusic() {
-  Sound.setDefault(TV || isHost());
+  Sound.setDefault(speaker());
   const on = ['question', 'number'].includes(S.phase) && !S.paused && leftNow() > 300;
   Sound.sync(S.phase + S.round, on ? (S.total - leftNow()) / 1000 : null, S.total / 1000, S.stretch || S.twist?.type === 'lightning');
   const b = $('.sound');
   if (b) b.textContent = soundLabel();
+}
+const undecided = () => S && ['question', 'vote'].includes(S.phase) && S.you && !S.you.waiting && S.you.answer === null;
+function choose(b, value) {
+  ui.choice = value;
+  app.querySelectorAll('[data-answer], [data-vote]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  const c = $('[data-act=confirm]');
+  if (c) { c.disabled = false; c.textContent = confirmLabel(); }
+  lastCall();
+}
+async function confirmChoice() {
+  if (ui.choice == null || ui.sending || !undecided()) return;
+  ui.sending = true;
+  app.querySelectorAll('[data-answer], [data-vote], [data-act=confirm]').forEach(x => { x.disabled = true; });
+  const r = await (S.phase === 'vote' ? act('vote', { id: ui.choice }) : act('answer', { i: ui.choice, ms: Math.round(S.total - leftNow()) }));
+  ui.sending = false;
+  if (r.error) render(true);
+}
+// Forgot to confirm? Whatever is highlighted goes in just before time runs out.
+function lastCall() {
+  clearTimeout(ui.lastCall);
+  if (ui.choice != null && undecided() && !S.paused) ui.lastCall = setTimeout(confirmChoice, Math.max(0, leftNow() - 1000));
 }
 function playEffect() {
   Sound.sync(null, null);
@@ -507,16 +540,13 @@ app.addEventListener('click', async e => {
   if (d.gift) { const i = +d.gift; ui.gift = ui.gift === i ? null : i; ui.target = S.players.length === 2 ? S.players.find(p => p.id !== S.you.id).id : null; render(true); $('.targets')?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' }); return; }
   if (d.target) { ui.target = d.target; return render(true); }
   if (d.length) return act('settings', { length: d.length });
+  if (d.apart) return act('settings', { apart: d.apart === 'true' });
+  if (d.choose) { ui.cat = d.choose; return render(true); }
   if (d.pick) return act('pick', { i: +d.pick });
-  if (d.vote) return act('vote', { id: d.vote });
+  if (d.vote) return choose(b, d.vote);
   if (d.react) return act('react', { i: +d.react });
-  if (d.answer) {
-    app.querySelectorAll('[data-answer]').forEach(x => { x.disabled = true; });
-    b.classList.add('chosen');
-    const r = await act('answer', { i: +d.answer });
-    if (r.error) render(true);
-    return;
-  }
+  if (d.answer) return choose(b, +d.answer);
+  if (d.act === 'confirm') return confirmChoice();
   if (d.act === 'lock') return act('bet', { bet: ui.bet, ...(ui.gift != null && { gift: S.you.gifts[ui.gift], target: ui.target }) });
   if (d.act === 'end' && !confirm('End the game now? Whoever is ahead wins.')) return;
   if (d.act === 'leave') { if (confirm(Net.hosting() ? 'Close the room? This ends the game for everyone.' : 'Leave the game? You lose your place.')) Net.leave(); return; }
@@ -525,6 +555,7 @@ app.addEventListener('click', async e => {
   if (d.act === 'home') return Net.home();
   if (d.act === 'sound') return Sound.toggle();
   if (d.act === 'share') { navigator.share({ title: 'Slay Ride', text: `Join my race. The room code is ${S.room}.`, url: S.url }).catch(() => {}); return; }
+  if (d.act === 'copy') return navigator.clipboard.writeText(S.url).then(() => toast('Link copied. Send it to your friends.'), () => toast(S.url));
   if (d.act) act(d.act, d.id ? { id: d.id } : {});
 });
 app.addEventListener('change', e => {
@@ -557,7 +588,7 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', keepAwake);
 app.addEventListener('click', keepAwake);
-app.addEventListener('click', e => { if (S && !e.target.closest('.sound')) { Sound.setDefault(TV || isHost()); Sound.unlock(); } });
+app.addEventListener('click', e => { if (S && !e.target.closest('.sound')) { Sound.setDefault(speaker()); Sound.unlock(); } });
 Sound.onChange(() => { if (S) playMusic(); });
 
 Net.start({

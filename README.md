@@ -10,15 +10,23 @@ A holiday trivia race for 2 to 7 people, each on their own phone.
 2. Everyone else opens the same link and types the 4-letter code, or scans the QR code on the host's phone.
 3. The host taps **Start the race**. Betting and answering are timed, but results wait until everyone taps ready.
 
-Music plays from the host's phone. Anyone can tap **Sound on** or **Sound off** at the top of their own screen.
+Before starting, the host picks **Same room** or **Far apart**. In the same room, music plays from the host's phone. Far apart, it plays on everyone's. Anyone can tap **Sound on** or **Sound off** at the top of their own screen.
 
 Want to try it alone? Create a room and tap **Add a robot**.
 
-The host's browser runs the game, so the host should keep the page open with the screen on. If a page reloads, it picks up where it left off. Phones connect directly to the host, introduced by the free [PeerJS](https://peerjs.com) service. Being on the same wifi works best, though some guest networks block phones from reaching each other. For a big screen, add `&tv` to the end of the room's link.
+The host's browser runs the game, so the host should keep the page open with the screen on. If a page reloads, it picks up where it left off. For a big screen, add `&tv` to the end of the room's link.
+
+## Play long distance
+
+Friends can be anywhere, on any wifi or on mobile data. Send them the room's link, and start a call if you want to hear each other.
+
+Phones first try to connect directly to the host, introduced by the free [PeerJS](https://peerjs.com) service. If that doesn't work within a few seconds, the game switches by itself to a backup route through a free public message service ([EMQX](https://www.emqx.com/en/mqtt/public-mqtt5-broker), or [HiveMQ](https://www.hivemq.com/mqtt/public-mqtt-broker/) if that is down). Anyone can listen in on those services, so names, answers and everything else are encrypted between the phones first. To test the backup route, add `&relay` to the end of a room's link.
+
+These are free services with no guarantees. If one has a bad day, the server version below doesn't need them.
 
 ## Play from a computer instead
 
-If room codes don't work on your network, a Mac on the same wifi can run the game. You need [Node.js](https://nodejs.org) 20 or newer. Double-click **Start Slay Ride.command**, or run `npm start`, then scan the code it shows.
+If room codes don't work for you and everyone is together, a Mac on the same wifi can run the game. You need [Node.js](https://nodejs.org) 20 or newer. Double-click **Start Slay Ride.command**, or run `npm start`, then scan the code it shows.
 
 ## Add your own category
 
