@@ -366,6 +366,15 @@ test('a reloaded room carries on where it was', () => {
   }
 });
 
+test('nothing a host sends can become page content', () => {
+  const { harmless } = require('../docs/game');
+  const out = harmless({ players: [{ animal: '<meta http-equiv="refresh" content="0;url=//bad">', id: `"x' onclick=\`` }], '<b>': 1, n: 5, off: null, on: true });
+  assert.doesNotMatch(out.players[0].id + out.players[0].animal + Object.keys(out).join(), /[<>"'`]/);
+  assert.deepEqual([out.n, out.off, out.on], [5, null, true]);
+  assert.equal(harmless("https://en.wikipedia.org/wiki/Schindler's_List"), 'https://en.wikipedia.org/wiki/Schindler%27s_List'); // links still work
+  for (const c of loadCategories()) for (const q of c.questions) assert.doesNotMatch(JSON.stringify([q.question, q.answer, q.wrong, q.fact, q.unit]).replace(/\\"/g, ''), /[<>`]/);
+});
+
 test('the web version knows about every question file', () => assert.deepEqual(indexed(), files(), 'Run: npm run questions'));
 
 test('every question is complete and has a source', () => {

@@ -620,6 +620,16 @@ class Game {
   }
 }
 
-return { Game, LEVELS };
+// What arrives from someone else's phone must only ever be text, never page content. A dishonest host could
+// otherwise plant links or send a friend's phone to another site. Characters that build HTML become lookalikes.
+const LOOKALIKE = { '<': '\u2039', '>': '\u203a', '"': '\u201d', "'": '\u2019', '`': '\u2019' };
+function harmless(x) {
+  if (typeof x === 'string') return /^https:\/\//.test(x) ? x.replace(/[<>"'`]/g, c => '%' + c.charCodeAt(0).toString(16)) : x.replace(/[<>"'`]/g, c => LOOKALIKE[c]);
+  if (Array.isArray(x)) return x.map(harmless);
+  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [harmless(k), harmless(v)]));
+  return x;
+}
+
+return { Game, LEVELS, harmless };
 })();
 if (typeof module !== 'undefined') module.exports = SlayGame;

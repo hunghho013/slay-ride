@@ -297,7 +297,9 @@ const screens = {
       ${S.you ? `<div class="dock">${reactBar()}${isHost() ? '<button class="primary" data-act="again">Play again</button>' : `<p class="wait">${esc(byId(S.hostId).name)} can start another race</p>`}</div>` : ''}`;
   },
 };
-const fact = q => `<p class="fact">${esc(q.fact)} ${/^https:\/\//.test(q.source || '') ? `<a href="${esc(q.source)}" target="_blank" rel="noopener">Source</a>` : ''}</p>`;
+// The site's name is shown, so nobody opens a link without knowing where it goes.
+const siteOf = url => { try { const u = new URL(url); return u.protocol === 'https:' ? u.hostname.replace(/^(www|en)\./, '') : ''; } catch { return ''; } };
+const fact = q => { const site = siteOf(q.source); return `<p class="fact">${esc(q.fact)} ${site ? `<a href="${esc(q.source)}" target="_blank" rel="noopener noreferrer">Source: ${esc(site)}</a>` : ''}</p>`; };
 
 const soundLabel = () => Sound.audible() ? 'Sound on' : 'Sound off';
 const soundButton = () => `<button class="sound" data-act="sound">${soundLabel()}</button>`;

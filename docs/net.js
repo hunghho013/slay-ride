@@ -106,6 +106,7 @@ const Net = (() => {
         () => { if (role === this && this.relay === relay && !this.live) this.opened(); });
     },
     greet(conn) {
+      if (this.conns.size >= 30) return conn.close(); // far more than a full room and its big screens
       const c = { conn, token: null, last: Date.now(), hello: false };
       this.conns.add(c);
       conn.on('data', m => { c.last = Date.now(); if (m && typeof m === 'object') this.hear(c, m); });
@@ -239,6 +240,7 @@ const Net = (() => {
       setTimeout(() => { if (role === this && this.go === go) this.attempt(); }, 800);
     },
     hear(m) {
+      m = SlayGame.harmless(m);
       if (m.t === 'state' && m.s) { this.seen = true; this.tries = 0; cb.onLink(null); cb.onState(m.s); }
       if (m.t === 'react' && m.r) cb.onReact(m.r);
       if (m.t === 'reply') { this.waiting.get(m.id)?.(m.r || {}); this.waiting.delete(m.id); }
