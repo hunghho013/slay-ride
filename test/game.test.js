@@ -380,7 +380,11 @@ test('the web version knows about every question file', () => assert.deepEqual(i
 test('every question is complete and has a source', () => {
   const problems = []; const cats = loadCategories(m => problems.push(m));
   assert.deepEqual(problems, []);
-  for (const c of cats) if (c.type !== 'vote') for (const q of c.questions) { assert.match(q.source, /^https:\/\//, q.question); assert.ok(q.fact, q.question); }
+  for (const c of cats) if (c.type !== 'vote') for (const q of c.questions) {
+    // Anime links are left out when the only page about it would spoil the manga.
+    if (c.id !== 'anime' || q.source) assert.match(q.source, /^https:\/\//, q.question);
+    assert.ok(q.fact, q.question);
+  }
   const all = cats.flatMap(c => c.questions.map(q => q.question));
   assert.equal(new Set(all).size, all.length);
 });
